@@ -241,7 +241,7 @@ export const ChartIndicatorLegend: React.FC<ChartIndicatorLegendProps> = React.m
             return (
               <div key={item.id} className="relative max-w-full">
                 {isSelected ? (
-                  <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-[#2962FF] bg-white/95 dark:bg-[#121722]/95 backdrop-blur-md shadow-md max-w-full">
+                  <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-[#2962FF] bg-white/95 dark:bg-[#121722]/95 shadow-md max-w-full">
                     <button
                       type="button"
                       onClick={() => {
@@ -346,7 +346,7 @@ export const ChartIndicatorLegend: React.FC<ChartIndicatorLegendProps> = React.m
                   <div
                     className={`inline-flex items-center gap-1.5 px-1 py-0.5 rounded transition-colors max-w-full ${
                       showBg
-                        ? 'bg-white/65 dark:bg-[#0B0E14]/65 backdrop-blur-[1px]'
+                        ? 'bg-white/85 dark:bg-[#0B0E14]/85'
                         : 'bg-transparent'
                     } ${item.hidden ? 'opacity-60' : ''}`}
                   >

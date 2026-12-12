@@ -472,6 +472,7 @@ export interface ChartSettings {
   crosshairColor: string;
   showWatermark: boolean;
   watermarkColor: string;
+  showDragonBackdrop?: boolean;
   scaleFontSize: number;
   scaleTextColor: string;
   scaleLineColor: string;

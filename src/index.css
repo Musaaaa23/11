@@ -22,6 +22,71 @@
   font-variant-numeric: tabular-nums;
 }
 
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* M-5 Surface Tokens & Subtle Electric Rim Effects (Dual-Theme Safe) */
+.m5-surface {
+  background-color: #ffffff;
+  border: 1px solid #e2e8f0;
+}
+
+.dark .m5-surface {
+  background: linear-gradient(165deg, rgba(16, 25, 45, 0.96) 0%, rgba(9, 14, 27, 0.98) 100%);
+  border: 1px solid rgba(56, 189, 248, 0.18);
+  box-shadow: 0 0 24px -12px rgba(41, 98, 255, 0.35), inset 0 1px 0 rgba(148, 163, 184, 0.08);
+}
+
+.m5-surface-blue {
+  background-color: #ffffff;
+  border: 1px solid #bfdbfe;
+}
+
+.dark .m5-surface-blue {
+  background: linear-gradient(160deg, rgba(16, 30, 61, 0.94) 0%, rgba(9, 15, 29, 0.98) 100%);
+  border: 1px solid rgba(56, 189, 248, 0.32);
+  box-shadow: 0 0 28px -10px rgba(41, 98, 255, 0.48), inset 0 1px 0 rgba(56, 189, 248, 0.14);
+}
+
+.m5-surface-gold {
+  background-color: #fffbeb;
+  border: 1px solid #fde68a;
+}
+
+.dark .m5-surface-gold {
+  background: linear-gradient(160deg, rgba(45, 33, 12, 0.9) 0%, rgba(15, 16, 26, 0.98) 100%);
+  border: 1px solid rgba(245, 158, 11, 0.36);
+  box-shadow: 0 0 24px -10px rgba(245, 158, 11, 0.35), inset 0 1px 0 rgba(251, 191, 36, 0.14);
+}
+
+.m5-surface-crimson {
+  background-color: #fef2f2;
+  border: 1px solid #fecaca;
+}
+
+.dark .m5-surface-crimson {
+  background: linear-gradient(160deg, rgba(48, 15, 24, 0.92) 0%, rgba(16, 11, 20, 0.98) 100%);
+  border: 1px solid rgba(242, 54, 69, 0.42);
+  box-shadow: 0 0 24px -10px rgba(242, 54, 69, 0.38), inset 0 1px 0 rgba(248, 113, 113, 0.14);
+}
+
+.m5-surface-emerald {
+  background-color: #ecfdf5;
+  border: 1px solid #a7f3d0;
+}
+
+.dark .m5-surface-emerald {
+  background: linear-gradient(160deg, rgba(9, 44, 34, 0.92) 0%, rgba(8, 20, 22, 0.98) 100%);
+  border: 1px solid rgba(37, 211, 102, 0.42);
+  box-shadow: 0 0 26px -10px rgba(37, 211, 102, 0.38), inset 0 1px 0 rgba(52, 211, 153, 0.14);
+}
+
 /* Subtle institutional scrollbar */
 ::-webkit-scrollbar {
   width: 6px;

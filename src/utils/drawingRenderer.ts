@@ -264,7 +264,7 @@ export function drawTrendlineExtended(
   const shouldShowStats =
     d.type === 'infoline' ||
     d.type === 'trend_angle' ||
-    (activeStats.length > 0 && (Boolean(d.alwaysShowStats) || Boolean(d.showStats) || isSelected || isPreview));
+    (activeStats.length > 0 && (Boolean(d.alwaysShowStats) || Boolean(d.showStats)));
 
   if (shouldShowStats && activeStats.length > 0) {
     const pDiff = (d.type === 'hray' ? 0 : d.p2.price - d.p1.price);
@@ -1775,7 +1775,16 @@ export function buildDrawingFromPending(
     };
   }
   if (tool === 'channel') {
-    const offsetPrice = Math.abs(p2.price - p1.price) * 0.35 + meta.basePrice * 0.008;
+    let offsetPrice = 0;
+    if (pts.length >= 3) {
+      const p3 = pts[2];
+      const tSpan = p2.time - p1.time;
+      const linePriceAtP3 =
+        Math.abs(tSpan) > 1e-6
+          ? p1.price + ((p2.price - p1.price) * (p3.time - p1.time)) / tSpan
+          : p1.price;
+      offsetPrice = p3.price - linePriceAtP3;
+    }
     return {
       id,
       type: 'channel',

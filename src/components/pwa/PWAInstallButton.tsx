@@ -30,10 +30,10 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
           <button
             type="button"
             onClick={() => setShowGuide(true)}
-            className="w-full rounded-3xl bg-white dark:bg-[#121722] border border-slate-200/80 dark:border-[#1E2638] p-4 flex items-center justify-between gap-3 hover:border-[#2962FF]/40 transition-colors cursor-pointer"
+              className="w-full rounded-3xl m5-surface p-4 flex items-center justify-between gap-3 hover:border-[#2962FF]/45 transition-colors cursor-pointer"
           >
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-2xl bg-[#2962FF]/10 text-[#2962FF] flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-2xl bg-[#2962FF]/15 text-[#2962FF] dark:text-sky-400 flex items-center justify-center shrink-0">
                 <Smartphone className="w-5 h-5" />
               </div>
               <div className="text-start">
@@ -42,8 +42,8 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                 </div>
                 <div className="text-[11px] text-slate-500 dark:text-slate-400">
                   {lang === 'ar'
-                    ? 'ثبّت NexTick كتطبيق مستقل على جهازك'
-                    : 'Install NexTick as a standalone app'}
+                    ? 'ثبّت تطبيق M-5 كتطبيق مستقل على جهازك'
+                    : 'Install M-5 as a standalone app'}
                 </div>
               </div>
             </div>
@@ -166,8 +166,8 @@ const InstallGuideModal: React.FC<{
               ? 'التثبيت على iPhone / iPad'
               : 'Install on iPhone / iPad'
             : lang === 'ar'
-            ? 'تثبيت تطبيق NexTick'
-            : 'Install NexTick App'}
+            ? 'تثبيت تطبيق M-5'
+            : 'Install M-5 App'}
         </h3>
         <button
           type="button"

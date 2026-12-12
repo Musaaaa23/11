@@ -218,9 +218,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   };
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 bg-white dark:bg-[#0B0E14] overflow-hidden">
-      {/* Header Bar matching Screenshot 2 */}
-      <div className="shrink-0 h-14 px-4 border-b border-slate-200 dark:border-[#1E2638] flex items-center justify-between bg-white dark:bg-[#0B0E14]">
+    <div className="flex-1 flex flex-col min-h-0 bg-white dark:bg-[#060A13] overflow-hidden">
+      {/* Header Bar */}
+      <div className="shrink-0 h-14 px-4 border-b border-slate-200 dark:border-[#1B2845] flex items-center justify-between bg-white dark:bg-[#060A13]">
         <button
           type="button"
           onClick={onBack}

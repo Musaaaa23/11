@@ -331,12 +331,20 @@ export function toHeikinAshi(candles: Candle[]): Candle[] {
   return ha;
 }
 
+const PRICE_FORMATTER_CACHE = new Map<number, Intl.NumberFormat>();
+
 export function formatPrice(value: number, precision: number): string {
   if (!Number.isFinite(value)) return '—';
-  return value.toLocaleString('en-US', {
-    minimumFractionDigits: precision,
-    maximumFractionDigits: precision,
-  });
+  const p = Math.max(0, Math.min(20, Number.isFinite(precision) ? Math.floor(precision) : 2));
+  let fmt = PRICE_FORMATTER_CACHE.get(p);
+  if (!fmt) {
+    fmt = new Intl.NumberFormat('en-US', {
+      minimumFractionDigits: p,
+      maximumFractionDigits: p,
+    });
+    PRICE_FORMATTER_CACHE.set(p, fmt);
+  }
+  return fmt.format(value);
 }
 
 export function formatVolume(value: number): string {

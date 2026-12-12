@@ -1233,7 +1233,7 @@ service cloud.firestore {
     // Platform-Wide Account Suspensions (Admin Only for management; owner can check own ban state)
     match /banned_users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isPlatformAdmin());
-      allow list: if isPlatformAdmin() && resource.data.userId is string;
+      allow list: if isPlatformAdmin();
       allow create: if isValidId(userId)
         && isPlatformAdmin()
         && userId != request.auth.uid

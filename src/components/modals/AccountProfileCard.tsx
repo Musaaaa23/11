@@ -65,7 +65,7 @@ export const AccountAvatar: React.FC<AccountAvatarProps> = ({ profile, size = 'm
     );
   }
 
-  const label = (profile?.displayName || profile?.username || 'N').trim();
+  const label = (profile?.displayName || profile?.username || 'M').trim();
   const initial = label.charAt(0).toUpperCase();
 
   return (

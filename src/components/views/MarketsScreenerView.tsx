@@ -223,7 +223,7 @@ export const MarketsScreenerView: React.FC<MarketsScreenerViewProps> = ({
   const ForwardChevron = isRtl ? ChevronLeft : ChevronRight;
 
   return (
-    <div dir={isRtl ? 'rtl' : 'ltr'} className="flex-1 overflow-y-auto bg-white dark:bg-[#0B0E14]">
+    <div dir={isRtl ? 'rtl' : 'ltr'} className="flex-1 overflow-y-auto bg-[#F8FAFC] dark:bg-[#060A13]">
       <div className="max-w-[1360px] mx-auto px-4 lg:px-8 pt-3 pb-8 space-y-5">
         {/* Top Row: Search Trigger & View Switch */}
         <div className="flex items-center justify-between gap-3">
@@ -260,15 +260,15 @@ export const MarketsScreenerView: React.FC<MarketsScreenerViewProps> = ({
 
         {viewMode === 'explore' ? (
           <>
-            {/* 3 Quick Action Cards Row (News, Calendar, Brokers) matching Screenshots 3-5 */}
+            {/* 3 Quick Action Cards Row (News, Calendar, Brokers) in M-5 style */}
             <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
               <button
                 type="button"
                 onClick={() => setActiveSheet('allNews')}
-                className="flex flex-col items-center justify-center gap-2 py-4 px-2 rounded-2xl bg-slate-100/90 dark:bg-[#121722] hover:bg-slate-200/70 dark:hover:bg-[#1A2130] transition-colors cursor-pointer"
+                className="flex flex-col items-center justify-center gap-2 py-4 px-2 rounded-2xl m5-surface-crimson hover:brightness-110 transition-all cursor-pointer"
               >
-                <Newspaper className="w-5 h-5 text-slate-800 dark:text-slate-100" />
-                <span className="text-sm font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                <Newspaper className="w-5 h-5 text-[#F23645] dark:text-rose-400" />
+                <span className="text-sm font-semibold text-slate-900 dark:text-rose-100 whitespace-nowrap">
                   {t(lang, 'newsBtn')}
                 </span>
               </button>
@@ -276,10 +276,10 @@ export const MarketsScreenerView: React.FC<MarketsScreenerViewProps> = ({
               <button
                 type="button"
                 onClick={() => setActiveSheet('calendar')}
-                className="flex flex-col items-center justify-center gap-2 py-4 px-2 rounded-2xl bg-slate-100/90 dark:bg-[#121722] hover:bg-slate-200/70 dark:hover:bg-[#1A2130] transition-colors cursor-pointer"
+                className="flex flex-col items-center justify-center gap-2 py-4 px-2 rounded-2xl m5-surface-blue hover:brightness-110 transition-all cursor-pointer"
               >
-                <Calendar className="w-5 h-5 text-slate-800 dark:text-slate-100" />
-                <span className="text-sm font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                <Calendar className="w-5 h-5 text-[#2962FF] dark:text-sky-400" />
+                <span className="text-sm font-semibold text-slate-900 dark:text-sky-100 whitespace-nowrap">
                   {t(lang, 'calendarBtn')}
                 </span>
               </button>
@@ -287,10 +287,10 @@ export const MarketsScreenerView: React.FC<MarketsScreenerViewProps> = ({
               <button
                 type="button"
                 onClick={() => setActiveSheet('brokers')}
-                className="flex flex-col items-center justify-center gap-2 py-4 px-2 rounded-2xl bg-slate-100/90 dark:bg-[#121722] hover:bg-slate-200/70 dark:hover:bg-[#1A2130] transition-colors cursor-pointer"
+                className="flex flex-col items-center justify-center gap-2 py-4 px-2 rounded-2xl m5-surface-gold hover:brightness-110 transition-all cursor-pointer"
               >
-                <Briefcase className="w-5 h-5 text-slate-800 dark:text-slate-100" />
-                <span className="text-sm font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                <Briefcase className="w-5 h-5 text-amber-600 dark:text-amber-400" />
+                <span className="text-sm font-semibold text-slate-900 dark:text-amber-100 whitespace-nowrap">
                   {t(lang, 'brokersBtn')}
                 </span>
               </button>
@@ -371,7 +371,7 @@ export const MarketsScreenerView: React.FC<MarketsScreenerViewProps> = ({
                     key={item.symbol}
                     type="button"
                     onClick={() => onOpenChart(item.symbol)}
-                    className="text-start p-3.5 rounded-2xl bg-slate-50 dark:bg-[#121722] border border-slate-200/75 dark:border-[#1E2638] hover:border-[#2962FF]/50 transition-colors flex flex-col justify-between gap-2.5 cursor-pointer"
+                    className="text-start p-3.5 rounded-2xl m5-surface hover:border-[#2962FF]/50 transition-colors flex flex-col justify-between gap-2.5 cursor-pointer"
                   >
                     {/* Top: Badge + Symbol/Name + Liquidity Provider underneath */}
                     <div className="flex items-start justify-between gap-2 w-full">

@@ -59,6 +59,32 @@ import {
   hitTestExtendedDrawing,
   type RenderEnv,
 } from '../../utils/drawingRenderer';
+import { M5_DRAGON_WATERMARK_SRC } from '../common/M5BrandMark';
+
+let cachedDragonImg: HTMLImageElement | null = null;
+let dragonLoadState: 'idle' | 'loading' | 'loaded' | 'error' = 'idle';
+
+function getDragonBackdropImage(onLoad?: () => void): HTMLImageElement | null {
+  if (typeof Image === 'undefined') return null;
+  if (dragonLoadState === 'loaded' && cachedDragonImg && cachedDragonImg.complete && cachedDragonImg.naturalWidth > 0) {
+    return cachedDragonImg;
+  }
+  if (dragonLoadState === 'error') return null;
+  if (!cachedDragonImg && dragonLoadState === 'idle') {
+    dragonLoadState = 'loading';
+    const img = new Image();
+    img.onload = () => {
+      dragonLoadState = 'loaded';
+      onLoad?.();
+    };
+    img.onerror = () => {
+      dragonLoadState = 'error';
+    };
+    img.src = M5_DRAGON_WATERMARK_SRC;
+    cachedDragonImg = img;
+  }
+  return null;
+}
 
 export interface ChartCanvasHandle {
   exportPng: () => void;
@@ -134,6 +160,7 @@ export const DEFAULT_CHART_SETTINGS: ChartSettings = {
   horzGridColor: '',
   crosshairColor: '',
   showWatermark: true,
+  showDragonBackdrop: true,
   watermarkColor: '',
   scaleFontSize: 11,
   scaleTextColor: '',
@@ -216,6 +243,7 @@ interface ChartCanvasProps {
   onHoverCandle: (candle: Candle | null, index: number | null) => void;
   onPendingStepChange?: (pendingCount: number) => void;
   onToolUsed?: () => void;
+  onInteractingChange?: (interacting: boolean) => void;
 }
 
 const PRICE_AXIS_WIDTH = 82;
@@ -268,6 +296,10 @@ function getTzShiftedDate(unixSec: number, tzOffset: ChartSettings['timezoneOffs
   return new Date((unixSec + (mins + localSkew) * 60) * 1000);
 }
 
+const MONTH_NAMES_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const DAY_NAMES_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const DAY_NAMES_AR = ['أحد', 'إثنين', 'ثلاثاء', 'أربعاء', 'خميس', 'جمعة', 'سبت'];
+
 function formatAxisTimeLabel(
   unixSec: number,
   timeframe: Timeframe,
@@ -276,30 +308,37 @@ function formatAxisTimeLabel(
 ): string {
   const d = getTzShiftedDate(unixSec, settings.timezoneOffset);
   const stepSec = getTimeframeSeconds(timeframe);
-  const dayNamesEn = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  const dayNamesAr = ['أحد', 'إثنين', 'ثلاثاء', 'أربعاء', 'خميس', 'جمعة', 'سبت'];
   const dayPrefix = settings.showDayOfWeekOnLabels
-    ? `${lang === 'ar' ? dayNamesAr[d.getDay()] : dayNamesEn[d.getDay()]} `
+    ? `${lang === 'ar' ? DAY_NAMES_AR[d.getDay()] : DAY_NAMES_EN[d.getDay()]} `
     : '';
 
   if (stepSec >= 86400) {
-    const dd = String(d.getDate()).padStart(2, '0');
-    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const ddNum = d.getDate();
+    const dd = ddNum < 10 ? `0${ddNum}` : `${ddNum}`;
+    const mmNum = d.getMonth() + 1;
+    const mm = mmNum < 10 ? `0${mmNum}` : `${mmNum}`;
     const yyyy = d.getFullYear();
     const yy = String(yyyy).slice(-2);
     if (settings.dateFormat === 'yyyy-MM-dd') return `${dayPrefix}${yyyy}-${mm}-${dd}`;
     if (settings.dateFormat === 'MM/dd/yyyy') return `${dayPrefix}${mm}/${dd}/${yyyy}`;
-    const mon = d.toLocaleDateString('en-US', { month: 'short' });
+    const mon = MONTH_NAMES_SHORT[d.getMonth()] || 'Jan';
     return `${dayPrefix}${dd} ${mon} ${yy}`;
   }
 
-  const timeStr = d.toLocaleTimeString('en-US', {
-    hour: '2-digit',
-    minute: '2-digit',
-    ...(stepSec < 60 ? { second: '2-digit' } : {}),
-    hour12: settings.timeFormat === '12h',
-  });
-  return `${dayPrefix}${timeStr}`;
+  const h24 = d.getHours();
+  const minNum = d.getMinutes();
+  const mmStr = minNum < 10 ? `0${minNum}` : `${minNum}`;
+  const secNum = d.getSeconds();
+  const ssStr = stepSec < 60 ? `:${secNum < 10 ? `0${secNum}` : `${secNum}`}` : '';
+
+  if (settings.timeFormat === '12h') {
+    const ampm = h24 >= 12 ? 'PM' : 'AM';
+    const h12 = h24 % 12 || 12;
+    const hhStr = h12 < 10 ? `0${h12}` : `${h12}`;
+    return `${dayPrefix}${hhStr}:${mmStr}${ssStr} ${ampm}`;
+  }
+  const hhStr = h24 < 10 ? `0${h24}` : `${h24}`;
+  return `${dayPrefix}${hhStr}:${mmStr}${ssStr}`;
 }
 
 function drawInlineTextOnLine(
@@ -424,6 +463,7 @@ export const ChartCanvas = React.memo(
       onHoverCandle,
       onPendingStepChange,
       onToolUsed,
+      onInteractingChange,
     },
     ref
   ) {
@@ -433,20 +473,83 @@ export const ChartCanvas = React.memo(
     const overlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
     const [size, setSize] = useState({ width: 900, height: 520 });
+    const sizeRef = useRef(size);
+    sizeRef.current = size;
     const [visibleCount, setVisibleCount] = useState(86);
     const [rightOffset, setRightOffset] = useState(8);
     const [pricePaddingScale, setPricePaddingScale] = useState(1);
     const [verticalShiftRatio, setVerticalShiftRatio] = useState(0);
     const [imageTick, setImageTick] = useState(0);
-    const [draggingDrawingId, setDraggingDrawingId] = useState<string | null>(null);
+    const [dragonImgReady, setDragonImgReady] = useState(0);
+    const visibleCountRef = useRef(visibleCount);
+    visibleCountRef.current = visibleCount;
+    const rightOffsetRef = useRef(rightOffset);
+    rightOffsetRef.current = rightOffset;
+    const pricePaddingScaleRef = useRef(pricePaddingScale);
+    pricePaddingScaleRef.current = pricePaddingScale;
+    const verticalShiftRatioRef = useRef(verticalShiftRatio);
+    verticalShiftRatioRef.current = verticalShiftRatio;
+    const autoScaleRef = useRef(autoScale);
+    autoScaleRef.current = autoScale;
+    const viewportRafRef = useRef<number | null>(null);
+    const pendingViewportRef = useRef<{
+      visibleCount?: number;
+      rightOffset?: number;
+      pricePaddingScale?: number;
+      verticalShiftRatio?: number;
+    } | null>(null);
+    const scheduleViewportUpdate = useCallback(
+      (patch: {
+        visibleCount?: number;
+        rightOffset?: number;
+        pricePaddingScale?: number;
+        verticalShiftRatio?: number;
+      }) => {
+        pendingViewportRef.current = { ...(pendingViewportRef.current ?? {}), ...patch };
+        if (patch.visibleCount !== undefined) visibleCountRef.current = patch.visibleCount;
+        if (patch.rightOffset !== undefined) rightOffsetRef.current = patch.rightOffset;
+        if (patch.pricePaddingScale !== undefined) pricePaddingScaleRef.current = patch.pricePaddingScale;
+        if (patch.verticalShiftRatio !== undefined) verticalShiftRatioRef.current = patch.verticalShiftRatio;
+        if (viewportRafRef.current !== null) return;
+        viewportRafRef.current = requestAnimationFrame(() => {
+          viewportRafRef.current = null;
+          const pending = pendingViewportRef.current;
+          pendingViewportRef.current = null;
+          if (!pending) return;
+          if (pending.visibleCount !== undefined) setVisibleCount(pending.visibleCount);
+          if (pending.rightOffset !== undefined) setRightOffset(pending.rightOffset);
+          if (pending.pricePaddingScale !== undefined) setPricePaddingScale(pending.pricePaddingScale);
+          if (pending.verticalShiftRatio !== undefined) setVerticalShiftRatio(pending.verticalShiftRatio);
+        });
+      },
+      []
+    );
+    const draggingIdRef = useRef<string | null>(null);
+    const pendingSelectIdRef = useRef<string | null>(null);
 
     // Zero-React-Re-render refs for 60fps overlay & live drawing edits
     const cursorRef = useRef<{ x: number; y: number } | null>(null);
     const pendingPointsRef = useRef<ChartPoint[]>([]);
     const brushPointsRef = useRef<ChartPoint[] | null>(null);
     const activeDragDrawingRef = useRef<DrawingObject | null>(null);
+    const previewCacheRef = useRef<{
+      tool: DrawingTool;
+      stampKey: string;
+      stepCount: number;
+      obj: DrawingObject;
+    } | null>(null);
+    const pendingDoubleTapDrawRef = useRef<string | null>(null);
     const rafOverlayRef = useRef<number | null>(null);
     const lastHoverIdxRef = useRef<number | null>(null);
+    const canvasRectRef = useRef<{ left: number; top: number } | null>(null);
+    const interactingRef = useRef(false);
+    const onInteractingChangeRef = useRef(onInteractingChange);
+    onInteractingChangeRef.current = onInteractingChange;
+    const setInteracting = useCallback((next: boolean) => {
+      if (interactingRef.current === next) return;
+      interactingRef.current = next;
+      onInteractingChangeRef.current?.(next);
+    }, []);
     const cursorModeRef = useRef<'axis' | 'timeAxis' | 'pointer' | 'crosshair' | 'cell'>('crosshair');
     const applyCursorMode = useCallback((mode: 'axis' | 'timeAxis' | 'pointer' | 'crosshair' | 'cell') => {
       if (cursorModeRef.current === mode) return;
@@ -517,6 +620,8 @@ export const ChartCanvas = React.memo(
     const touchDrawingAimRef = useRef<{
       startX: number;
       startY: number;
+      baseX: number;
+      baseY: number;
       currentX: number;
       currentY: number;
       moved: boolean;
@@ -586,12 +691,15 @@ export const ChartCanvas = React.memo(
         setVerticalShiftRatio(0);
       }
       pendingPointsRef.current = [];
+      previewCacheRef.current = null;
       brushPointsRef.current = null;
       activeDragDrawingRef.current = null;
-      setDraggingDrawingId(null);
+      draggingIdRef.current = null;
+      pendingSelectIdRef.current = null;
+      setInteracting(false);
       onPendingStepChangeRef.current?.(0);
       setTextPrompt(null);
-    }, [meta.symbol, timeframe, stopKinetic, chartSettings.preserveLeftEdge, marginRightBars]);
+    }, [meta.symbol, timeframe, stopKinetic, setInteracting, chartSettings.preserveLeftEdge, marginRightBars]);
 
     useEffect(() => {
       setRightOffset((prev) =>
@@ -608,19 +716,37 @@ export const ChartCanvas = React.memo(
 
     useEffect(() => {
       pendingPointsRef.current = [];
+      previewCacheRef.current = null;
       brushPointsRef.current = null;
       touchDrawingAimRef.current = null;
-      aimedCoordsRef.current = null;
+      lastTapRef.current = { time: 0, x: 0, y: 0 };
       onPendingStepChangeRef.current?.(0);
       applyCursorMode(activeTool === 'crosshair' ? 'crosshair' : 'cell');
-    }, [activeTool, applyCursorMode]);
+      if (activeTool !== 'crosshair' && activeTool !== 'brush' && activeTool !== 'highlighter') {
+        const s = sizeRef.current;
+        const isLeft = chartSettings.scalePlacement === 'left';
+        const plotW = Math.max(120, s.width - PRICE_AXIS_WIDTH);
+        const plotStartX = isLeft ? PRICE_AXIS_WIDTH : 0;
+        const cx = plotStartX + plotW * 0.5;
+        const cy = Math.max(40, (s.height - TIME_AXIS_HEIGHT) * 0.48);
+        if (!cursorRef.current) {
+          cursorRef.current = { x: cx, y: cy };
+        }
+        aimedCoordsRef.current = { ...cursorRef.current };
+        scheduleOverlayDrawRef.current();
+      } else {
+        aimedCoordsRef.current = null;
+        scheduleOverlayDrawRef.current();
+      }
+    }, [activeTool, applyCursorMode, chartSettings.scalePlacement]);
 
     useEffect(() => {
       return () => {
         stopKinetic();
         if (longPressTimerRef.current !== null) clearTimeout(longPressTimerRef.current);
+        setInteracting(false);
       };
-    }, [stopKinetic]);
+    }, [stopKinetic, setInteracting]);
 
     useImperativeHandle(ref, () => ({
       exportPng: () => {
@@ -637,7 +763,7 @@ export const ChartCanvas = React.memo(
         if (drawingsLayer) mctx.drawImage(drawingsLayer, 0, 0);
         if (overlay) mctx.drawImage(overlay, 0, 0);
         const link = document.createElement('a');
-        link.download = `NexTick-${meta.symbol}-${timeframe}.png`;
+        link.download = `M5-${meta.symbol}-${timeframe}.png`;
         link.href = merged.toDataURL('image/png');
         link.click();
       },
@@ -711,15 +837,28 @@ export const ChartCanvas = React.memo(
     useEffect(() => {
       const el = containerRef.current;
       if (!el) return;
+      const updateRect = () => {
+        const target = baseCanvasRef.current ?? el;
+        const r = target.getBoundingClientRect();
+        canvasRectRef.current = { left: r.left, top: r.top };
+      };
       const ro = new ResizeObserver((entries) => {
         for (const entry of entries) {
           const w = Math.max(280, Math.floor(entry.contentRect.width));
           const h = Math.max(260, Math.floor(entry.contentRect.height));
           setSize((prev) => (prev.width === w && prev.height === h ? prev : { width: w, height: h }));
         }
+        updateRect();
       });
       ro.observe(el);
-      return () => ro.disconnect();
+      updateRect();
+      window.addEventListener('resize', updateRect, { passive: true });
+      window.addEventListener('scroll', updateRect, { passive: true });
+      return () => {
+        ro.disconnect();
+        window.removeEventListener('resize', updateRect);
+        window.removeEventListener('scroll', updateRect);
+      };
     }, []);
 
     const layout = useMemo(() => {
@@ -841,20 +980,17 @@ export const ChartCanvas = React.memo(
       };
 
       const indexToTime = (idx: number) => {
-        if (displayCandles.length === 0) return Math.floor(Date.now() / 1000);
-        const clamped = Math.round(idx);
-        if (clamped >= 0 && clamped < displayCandles.length) {
-          return displayCandles[clamped].time;
-        }
-        const step =
-          displayCandles.length > 1
-            ? displayCandles[1].time - displayCandles[0].time
-            : 3600;
-        if (clamped < 0) return displayCandles[0].time + clamped * step;
-        return (
-          displayCandles[displayCandles.length - 1].time +
-          (clamped - (displayCandles.length - 1)) * step
-        );
+        const len = displayCandles.length;
+        if (len === 0) return Math.floor(Date.now() / 1000);
+        const step = len > 1 ? displayCandles[1].time - displayCandles[0].time : 3600;
+        if (idx <= 0) return displayCandles[0].time + idx * step;
+        if (idx >= len - 1) return displayCandles[len - 1].time + (idx - (len - 1)) * step;
+        const lo = Math.floor(idx);
+        const hi = Math.min(len - 1, lo + 1);
+        const frac = idx - lo;
+        const tA = displayCandles[lo].time;
+        const tB = displayCandles[hi].time;
+        return tA + frac * (tB - tA);
       };
 
       const percentAnchor = displayCandles[firstIdx]?.close || meta.basePrice || 1;
@@ -937,13 +1073,13 @@ export const ChartCanvas = React.memo(
     );
 
     const pointFromCoords = useCallback(
-      (x: number, y: number): ChartPoint & { snapped?: boolean } => {
+      (x: number, y: number, disableMagnet = false): ChartPoint & { snapped?: boolean } => {
         const floatIdx = layout.xToFloatIndex(x);
         let price = layout.yToPrice(y);
         let time = layout.indexToTime(floatIdx);
         let snapped = false;
 
-        if (magnetMode !== 'off' && candles.length > 0) {
+        if (!disableMagnet && magnetMode !== 'off' && candles.length > 0) {
           const snapIdx = Math.max(0, Math.min(candles.length - 1, Math.round(floatIdx)));
           const c = candles[snapIdx];
           if (c) {
@@ -1217,11 +1353,11 @@ export const ChartCanvas = React.memo(
             });
 
             if (bgAlpha > 0 && computedYs.length > 1) {
+              ctx.save();
+              ctx.globalAlpha = bgAlpha;
               for (let k = 0; k < computedYs.length - 1; k++) {
                 const curBand = computedYs[k];
                 const nxtBand = computedYs[k + 1];
-                ctx.save();
-                ctx.globalAlpha = bgAlpha;
                 ctx.fillStyle = levelColor(nxtBand.lvl.color);
                 ctx.fillRect(
                   leftX,
@@ -1229,8 +1365,8 @@ export const ChartCanvas = React.memo(
                   rightX - leftX,
                   Math.abs(nxtBand.y - curBand.y)
                 );
-                ctx.restore();
               }
+              ctx.restore();
             }
 
             for (const item of computedYs) {
@@ -2015,7 +2151,7 @@ export const ChartCanvas = React.memo(
     useEffect(() => {
       const canvas = baseCanvasRef.current;
       if (!canvas) return;
-      const dpr = window.devicePixelRatio || 1;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const targetW = Math.floor(size.width * dpr);
       const targetH = Math.floor(size.height * dpr);
       if (canvas.width !== targetW || canvas.height !== targetH) {
@@ -2028,8 +2164,8 @@ export const ChartCanvas = React.memo(
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
       const scaleFontPx = chartSettings.scaleFontSize || 11;
-      const defaultBg1 = isDark ? '#0B0E14' : '#FFFFFF';
-      const defaultBg2 = isDark ? '#141B29' : '#EFF4FF';
+      const defaultBg1 = isDark ? '#060A13' : '#FFFFFF';
+      const defaultBg2 = isDark ? '#0B1221' : '#EFF4FF';
       const defaultGrid = isDark ? 'rgba(148, 163, 184, 0.07)' : 'rgba(15, 23, 42, 0.055)';
 
       const colors = isDark
@@ -2101,6 +2237,25 @@ export const ChartCanvas = React.memo(
         ctx.fillStyle = colors.bg;
       }
       ctx.fillRect(0, 0, size.width, size.height);
+
+      // M-5 Signature Embossed Dragon Backdrop (rendered in static Layer 1 behind grid/candles)
+      if (chartSettings.showDragonBackdrop !== false) {
+        const dragonImg = getDragonBackdropImage(() => setDragonImgReady((v) => v + 1));
+        if (dragonImg && plotW > 80 && mainH > 80) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(plotStartX, 0, plotW, mainH);
+          ctx.clip();
+          const imgRatio = dragonImg.naturalWidth / Math.max(dragonImg.naturalHeight, 1);
+          const targetW = Math.min(plotW * 0.78, mainH * imgRatio * 0.86);
+          const targetH = targetW / imgRatio;
+          const dx = plotStartX + (plotW - targetW) / 2;
+          const dy = (mainH - targetH) / 2;
+          ctx.globalAlpha = isDark ? 0.11 : 0.035;
+          ctx.drawImage(dragonImg, dx, dy, targetW, targetH);
+          ctx.restore();
+        }
+      }
 
       // Subtle Symbol Watermark inside plot area
       if (chartSettings.showWatermark) {
@@ -4089,13 +4244,14 @@ export const ChartCanvas = React.memo(
       effectivePrecision,
       timeframe,
       percentScale,
+      dragonImgReady,
     ]);
 
     // LAYER 2: Committed Drawings Canvas (fast redraws isolated from heavy candles/indicators)
-    useEffect(() => {
+    const redrawDrawingsCanvas = useCallback(() => {
       const canvas = drawingsCanvasRef.current;
       if (!canvas) return;
-      const dpr = window.devicePixelRatio || 1;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const targetW = Math.floor(size.width * dpr);
       const targetH = Math.floor(size.height * dpr);
       if (canvas.width !== targetW || canvas.height !== targetH) {
@@ -4110,12 +4266,13 @@ export const ChartCanvas = React.memo(
 
       if (hideDrawings) return;
       const { plotStartX, plotW, mainH } = layout;
+      const skipId = draggingIdRef.current;
       ctx.save();
       ctx.beginPath();
       ctx.rect(plotStartX, 0, plotW, mainH);
       ctx.clip();
       for (const d of drawings) {
-        if (d.id === draggingDrawingId) continue;
+        if (d.id === skipId) continue;
         if (!isDrawingVisibleOnTimeframe(d, timeframe)) continue;
         drawSingleDrawing(ctx, d, false, d.id === selectedDrawingId);
       }
@@ -4125,18 +4282,21 @@ export const ChartCanvas = React.memo(
       layout,
       drawings,
       hideDrawings,
-      draggingDrawingId,
       selectedDrawingId,
       timeframe,
       imageTick,
       drawSingleDrawing,
     ]);
 
+    useEffect(() => {
+      redrawDrawingsCanvas();
+    }, [redrawDrawingsCanvas]);
+
     // LAYER 3: 60fps Interactive Overlay Canvas (Crosshair, Countdown, Live Drawing Preview & Drag)
     const drawOverlay = useCallback(() => {
       const canvas = overlayCanvasRef.current;
       if (!canvas) return;
-      const dpr = window.devicePixelRatio || 1;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const targetW = Math.floor(size.width * dpr);
       const targetH = Math.floor(size.height * dpr);
       if (canvas.width !== targetW || canvas.height !== targetH) {
@@ -4196,14 +4356,15 @@ export const ChartCanvas = React.memo(
 
       // Selected Drawing Blue Price & Time Axis Highlight Badges (TradingView Selection Parity)
       const activeDrag = activeDragDrawingRef.current;
-      if (!hideDrawings && selectedDrawingId) {
+      const effectiveSelectedId = pendingSelectIdRef.current ?? selectedDrawingId;
+      if (!hideDrawings && effectiveSelectedId) {
         const sel =
           activeDrag &&
-          activeDrag.id === selectedDrawingId &&
+          activeDrag.id === effectiveSelectedId &&
           isDrawingVisibleOnTimeframe(activeDrag, timeframe)
             ? activeDrag
             : drawings.find(
-                (d) => d.id === selectedDrawingId && isDrawingVisibleOnTimeframe(d, timeframe)
+                (d) => d.id === effectiveSelectedId && isDrawingVisibleOnTimeframe(d, timeframe)
               );
         if (sel) {
           const selPrices: number[] = [];
@@ -4369,7 +4530,16 @@ export const ChartCanvas = React.memo(
       let cachedHoverPt: (ChartPoint & { snapped?: boolean }) | null = null;
       const pendingPts = pendingPointsRef.current;
       const brushPts = brushPointsRef.current;
-      if (!hideDrawings && (brushPts?.length || pendingPts.length > 0 || activeDrag)) {
+      const showSingleClickPreview =
+        pendingPts.length === 0 &&
+        !activeDrag &&
+        cur !== null &&
+        cur.x >= plotStartX &&
+        cur.x <= plotEndX &&
+        cur.y <= mainH &&
+        (activeTool === 'hline' || activeTool === 'vline' || activeTool === 'crossline');
+
+      if (!hideDrawings && (brushPts?.length || pendingPts.length > 0 || activeDrag || showSingleClickPreview)) {
         ctx.save();
         ctx.beginPath();
         ctx.rect(plotStartX, 0, plotW, mainH);
@@ -4377,6 +4547,71 @@ export const ChartCanvas = React.memo(
 
         if (activeDrag && isDrawingVisibleOnTimeframe(activeDrag, timeframe)) {
           drawSingleDrawing(ctx, activeDrag, false, true);
+          const eh = dragState.current.editHandle;
+          if (eh && eh !== 'move') {
+            let hx: number | null = null;
+            let hy: number | null = null;
+            if (eh === 'p1' && 'p1' in activeDrag) {
+              hx = indexToX(layout.timeToIndex(activeDrag.p1.time));
+              hy = priceToY(activeDrag.p1.price);
+            } else if (eh === 'p2' && 'p2' in activeDrag) {
+              hx = indexToX(layout.timeToIndex(activeDrag.p2.time));
+              hy = activeDrag.type === 'hray' ? priceToY(activeDrag.p1.price) : priceToY(activeDrag.p2.price);
+            } else if (eh === 'p3' && 'p3' in activeDrag && activeDrag.p3) {
+              hx = indexToX(layout.timeToIndex(activeDrag.p3.time));
+              hy = priceToY(activeDrag.p3.price);
+            } else if (eh === 'channelOffset' && activeDrag.type === 'channel') {
+              const x1 = indexToX(layout.timeToIndex(activeDrag.p1.time));
+              const x2 = indexToX(layout.timeToIndex(activeDrag.p2.time));
+              const y1b = priceToY(activeDrag.p1.price + activeDrag.offsetPrice);
+              const y2b = priceToY(activeDrag.p2.price + activeDrag.offsetPrice);
+              hx = (x1 + x2) * 0.5;
+              hy = (y1b + y2b) * 0.5;
+            } else if (activeDrag.type === 'longpos' || activeDrag.type === 'shortpos') {
+              const x1 = indexToX(layout.timeToIndex(activeDrag.entry.time));
+              const x2 = indexToX(layout.timeToIndex(activeDrag.endTime));
+              const width = Math.max(92, Math.abs(x2 - x1));
+              const leftX = Math.min(x1, x2);
+              const rightX = leftX + width;
+              if (eh === 'entry') {
+                hx = leftX;
+                hy = priceToY(activeDrag.entry.price);
+              } else if (eh === 'endTime') {
+                hx = rightX;
+                hy = priceToY(activeDrag.entry.price);
+              } else if (eh === 'target') {
+                hx = leftX + width * 0.5;
+                hy = priceToY(activeDrag.targetPrice);
+              } else if (eh === 'stop') {
+                hx = leftX + width * 0.5;
+                hy = priceToY(activeDrag.stopPrice);
+              }
+            } else if (eh === 'rect_x1y2' && 'p1' in activeDrag && 'p2' in activeDrag) {
+              hx = indexToX(layout.timeToIndex(activeDrag.p1.time));
+              hy = priceToY(activeDrag.p2.price);
+            } else if (eh === 'rect_x2y1' && 'p1' in activeDrag && 'p2' in activeDrag) {
+              hx = indexToX(layout.timeToIndex(activeDrag.p2.time));
+              hy = priceToY(activeDrag.p1.price);
+            } else if (eh.startsWith('pt:') && 'points' in activeDrag && Array.isArray(activeDrag.points)) {
+              const ptIdx = Number(eh.slice(3));
+              const pt = activeDrag.points[ptIdx];
+              if (pt) {
+                hx = indexToX(layout.timeToIndex(pt.time));
+                hy = priceToY(pt.price);
+              }
+            }
+            if (hx !== null && hy !== null) {
+              ctx.save();
+              ctx.fillStyle = 'rgba(41, 98, 255, 0.18)';
+              ctx.beginPath();
+              ctx.arc(hx, hy, 22, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.strokeStyle = 'rgba(41, 98, 255, 0.52)';
+              ctx.lineWidth = 1.5;
+              ctx.stroke();
+              ctx.restore();
+            }
+          }
         }
 
         if (brushPts && brushPts.length > 1) {
@@ -4393,16 +4628,103 @@ export const ChartCanvas = React.memo(
             true,
             false
           );
+        } else if (showSingleClickPreview && cur) {
+          cachedHoverPt = pointFromCoords(cur.x, cur.y);
+          ctx.strokeStyle = 'rgba(41, 98, 255, 0.85)';
+          ctx.lineWidth = 1.6;
+          ctx.setLineDash([5, 4]);
+          ctx.beginPath();
+          if (activeTool === 'hline' || activeTool === 'crossline') {
+            const py = priceToY(cachedHoverPt.price);
+            ctx.moveTo(plotStartX, py);
+            ctx.lineTo(plotEndX, py);
+          }
+          if (activeTool === 'vline' || activeTool === 'crossline') {
+            const px = indexToX(layout.timeToIndex(cachedHoverPt.time));
+            ctx.moveTo(px, 0);
+            ctx.lineTo(px, mainH);
+          }
+          ctx.stroke();
+          ctx.setLineDash([]);
         } else if (pendingPts.length > 0 && cur && cur.x >= plotStartX && cur.x <= plotEndX && cur.y <= mainH) {
           cachedHoverPt = pointFromCoords(cur.x, cur.y);
-          const previewDrawing = buildDrawingFromPending(
-            activeTool,
-            [...pendingPts, cachedHoverPt],
-            meta,
-            activeStamp
-          );
+          const stampKey = activeStamp ? `${activeStamp.kind}:${activeStamp.value}:${activeStamp.color}` : '';
+          const cache = previewCacheRef.current;
+          let previewDrawing: DrawingObject | null = null;
+          if (
+            cache &&
+            cache.tool === activeTool &&
+            cache.stampKey === stampKey &&
+            cache.stepCount === pendingPts.length &&
+            activeTool !== 'longpos' &&
+            activeTool !== 'shortpos'
+          ) {
+            const cachedObj = cache.obj;
+            if ('points' in cachedObj && Array.isArray(cachedObj.points)) {
+              for (let pi = 0; pi < pendingPts.length; pi++) {
+                cachedObj.points[pi] = pendingPts[pi];
+              }
+              cachedObj.points[pendingPts.length] = cachedHoverPt;
+              cachedObj.points.length = pendingPts.length + 1;
+              previewDrawing = cachedObj;
+            } else if (cachedObj.type === 'channel') {
+              cachedObj.p1 = pendingPts[0];
+              if (pendingPts.length === 1) {
+                cachedObj.p2 = cachedHoverPt;
+                cachedObj.offsetPrice = 0;
+              } else {
+                cachedObj.p2 = pendingPts[1];
+                const tSpan = cachedObj.p2.time - cachedObj.p1.time;
+                const linePriceAtP3 =
+                  Math.abs(tSpan) > 1e-6
+                    ? cachedObj.p1.price +
+                      ((cachedObj.p2.price - cachedObj.p1.price) * (cachedHoverPt.time - cachedObj.p1.time)) / tSpan
+                    : cachedObj.p1.price;
+                cachedObj.offsetPrice = cachedHoverPt.price - linePriceAtP3;
+              }
+              previewDrawing = cachedObj;
+            } else if ('p1' in cachedObj && 'p2' in cachedObj) {
+              cachedObj.p1 = pendingPts[0];
+              cachedObj.p2 =
+                activeTool === 'hray'
+                  ? { time: cachedHoverPt.time, price: pendingPts[0].price }
+                  : pendingPts[1] ?? cachedHoverPt;
+              if ('p3' in cachedObj && pendingPts.length >= 2) {
+                cachedObj.p3 = cachedHoverPt;
+              }
+              previewDrawing = cachedObj;
+            }
+          }
+          if (!previewDrawing) {
+            const built = buildDrawingFromPending(
+              activeTool,
+              [...pendingPts, cachedHoverPt],
+              meta,
+              activeStamp
+            );
+            if (built) {
+              previewCacheRef.current = {
+                tool: activeTool,
+                stampKey,
+                stepCount: pendingPts.length,
+                obj: built,
+              };
+              previewDrawing = built;
+            }
+          }
           if (previewDrawing) {
             drawSingleDrawing(ctx, previewDrawing, true, false);
+          }
+          for (const pPt of pendingPts) {
+            const px = indexToX(layout.timeToIndex(pPt.time));
+            const py = priceToY(pPt.price);
+            ctx.fillStyle = isDark ? '#0B0E14' : '#FFFFFF';
+            ctx.strokeStyle = '#2962FF';
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.arc(px, py, 6, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
           }
         }
         ctx.restore();
@@ -4411,12 +4733,17 @@ export const ChartCanvas = React.memo(
       // Crosshair + TradingView Precision Drawing Target Mode + Magnet Snap Indicator
       const isDrawingMode = activeTool !== 'crosshair';
       const isEditingDrawing = dragState.current.mode === 'editDrawing';
-      if (cur && cur.x >= plotStartX && cur.x <= plotEndX && cur.y >= 0 && cur.y <= timeAxisY) {
+      if (!isEditingDrawing && cur && cur.x >= plotStartX && cur.x <= plotEndX && cur.y >= 0 && cur.y <= timeAxisY) {
         const snapIdx = Math.round(layout.xToFloatIndex(cur.x));
-        const cx = snapIdx >= 0 && snapIdx < displayCandles.length ? indexToX(snapIdx) : cur.x;
+        const cx =
+          isDrawingMode
+            ? cur.x
+            : snapIdx >= 0 && snapIdx < displayCandles.length
+              ? indexToX(snapIdx)
+              : cur.x;
 
         ctx.strokeStyle =
-          isDrawingMode || isEditingDrawing
+          isDrawingMode
             ? 'rgba(41, 98, 255, 0.55)'
             : chartSettings.crosshairColor ||
               (isDark ? 'rgba(148, 163, 184, 0.45)' : 'rgba(51, 65, 85, 0.45)');
@@ -4433,8 +4760,8 @@ export const ChartCanvas = React.memo(
         if (isDrawingMode && cur.y <= mainH) {
           ctx.save();
           ctx.strokeStyle = '#2962FF';
-          ctx.lineWidth = 2.2;
-          ctx.fillStyle = 'rgba(41, 98, 255, 0.12)';
+          ctx.lineWidth = 2;
+          ctx.fillStyle = 'rgba(41, 98, 255, 0.14)';
           ctx.beginPath();
           ctx.arc(cx, cur.y, 13, 0, Math.PI * 2);
           ctx.fill();
@@ -4443,26 +4770,6 @@ export const ChartCanvas = React.memo(
           ctx.beginPath();
           ctx.arc(cx, cur.y, 3, 0, Math.PI * 2);
           ctx.fill();
-
-          if (touchDrawingAimRef.current || aimedCoordsRef.current) {
-            const aimPrice = layout.yToPrice(cur.y);
-            const aimText = percentScale
-              ? `${aimPrice >= layout.percentAnchor ? '+' : ''}${(((aimPrice - layout.percentAnchor) / Math.max(layout.percentAnchor, 1e-9)) * 100).toFixed(2)}%`
-              : formatPrice(aimPrice, effectivePrecision);
-            ctx.font = '600 10px "JetBrains Mono", monospace';
-            const pillW = Math.ceil(ctx.measureText(aimText).width) + 12;
-            const pillH = 18;
-            const pillX = Math.max(plotStartX + 4, Math.min(plotEndX - pillW - 4, cx - pillW * 0.5));
-            const pillY = Math.max(4, cur.y - 40);
-            ctx.fillStyle = '#2962FF';
-            ctx.beginPath();
-            ctx.roundRect(pillX, pillY, pillW, pillH, 4);
-            ctx.fill();
-            ctx.fillStyle = '#FFFFFF';
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.fillText(aimText, pillX + pillW * 0.5, pillY + pillH * 0.5 + 0.5);
-          }
           ctx.restore();
         }
 
@@ -4577,13 +4884,16 @@ export const ChartCanvas = React.memo(
       meta,
     ]);
 
+    const drawOverlayRef = useRef(drawOverlay);
+    drawOverlayRef.current = drawOverlay;
+
     const scheduleOverlayDraw = useCallback(() => {
       if (rafOverlayRef.current !== null) return;
       rafOverlayRef.current = requestAnimationFrame(() => {
         rafOverlayRef.current = null;
-        drawOverlay();
+        drawOverlayRef.current();
       });
-    }, [drawOverlay]);
+    }, []);
 
     const scheduleOverlayDrawRef = useRef(scheduleOverlayDraw);
     scheduleOverlayDrawRef.current = scheduleOverlayDraw;
@@ -4593,12 +4903,17 @@ export const ChartCanvas = React.memo(
     }, [drawOverlay]);
 
     useEffect(() => {
-      const timer = setInterval(drawOverlay, 1000);
+      const timer = setInterval(() => {
+        if (!interactingRef.current && dragState.current.mode === 'none' && !touchDrawingAimRef.current) {
+          drawOverlayRef.current();
+        }
+      }, 1000);
       return () => {
         clearInterval(timer);
         if (rafOverlayRef.current !== null) cancelAnimationFrame(rafOverlayRef.current);
+        if (viewportRafRef.current !== null) cancelAnimationFrame(viewportRafRef.current);
       };
-    }, [drawOverlay]);
+    }, []);
 
     // Hit-test existing drawings when in Crosshair mode
     const hitTestDrawings = (
@@ -4623,11 +4938,18 @@ export const ChartCanvas = React.memo(
         return Math.hypot(px - (x1 + tProj * dx), py - (y1 + tProj * dy));
       };
 
-      const HIT_TOL = 18;
-      const HANDLE_TOL = 24;
+      const HIT_TOL = 22;
+      const HANDLE_TOL = 34;
 
-      for (let i = drawings.length - 1; i >= 0; i--) {
-        const d = drawings[i];
+      const orderedDrawings = selectedDrawingId
+        ? [
+            ...drawings.filter((d) => d.id !== selectedDrawingId),
+            ...drawings.filter((d) => d.id === selectedDrawingId),
+          ]
+        : drawings;
+
+      for (let i = orderedDrawings.length - 1; i >= 0; i--) {
+        const d = orderedDrawings[i];
         if (!isDrawingVisibleOnTimeframe(d, timeframe)) continue;
         if (d.type === 'hline') {
           if (Math.abs(y - layout.priceToY(d.price)) <= HIT_TOL) {
@@ -4713,6 +5035,10 @@ export const ChartCanvas = React.memo(
           const y2 = layout.priceToY(d.p2.price);
           if (Math.hypot(x - x1, y - y1) <= HANDLE_TOL) return { id: d.id, handle: 'p1', drawing: d };
           if (Math.hypot(x - x2, y - y2) <= HANDLE_TOL) return { id: d.id, handle: 'p2', drawing: d };
+          if (d.type === 'rect') {
+            if (Math.hypot(x - x1, y - y2) <= HANDLE_TOL) return { id: d.id, handle: 'rect_x1y2', drawing: d };
+            if (Math.hypot(x - x2, y - y1) <= HANDLE_TOL) return { id: d.id, handle: 'rect_x2y1', drawing: d };
+          }
           let minX = Math.min(x1, x2) - 12;
           let maxX = Math.max(x1, x2) + 12;
           let minY = Math.min(y1, y2) - 12;
@@ -4841,25 +5167,39 @@ export const ChartCanvas = React.memo(
       if (activeTool === 'crosshair' && inPlotX && y <= layout.mainH) {
         const hit = hitTestDrawings(x, y);
         if (hit) {
-          onSelectDrawing?.(hit.id);
+          if (hit.id !== selectedDrawingId) {
+            pendingSelectIdRef.current = hit.id;
+          } else {
+            pendingSelectIdRef.current = null;
+          }
           if (!hit.drawing.locked) {
+            setInteracting(true);
             dragState.current = {
               mode: 'editDrawing',
               startX: x,
               startY: y,
-              startOffset: rightOffset,
-              startScale: pricePaddingScale,
-              startCount: visibleCount,
-              startVerticalShift: verticalShiftRatio,
+              startOffset: rightOffsetRef.current,
+              startScale: pricePaddingScaleRef.current,
+              startCount: visibleCountRef.current,
+              startVerticalShift: verticalShiftRatioRef.current,
               editId: hit.id,
               editHandle: hit.handle,
               editOrigin: hit.drawing,
-              startPoint: pointFromCoords(x, y),
+              startPoint: pointFromCoords(x, y, true),
             };
+            activeDragDrawingRef.current = hit.drawing;
+            if (draggingIdRef.current !== hit.id) {
+              draggingIdRef.current = hit.id;
+              redrawDrawingsCanvas();
+            }
+            scheduleOverlayDraw();
           }
           return;
         }
-        onSelectDrawing?.(null);
+        pendingSelectIdRef.current = null;
+        if (selectedDrawingId !== null) {
+          onSelectDrawing?.(null);
+        }
       }
 
       const commitDrawingPoint = (x: number, y: number) => {
@@ -4927,6 +5267,7 @@ export const ChartCanvas = React.memo(
           const built = buildDrawingFromPending(activeTool, finalPts, meta, activeStamp, screenRatio);
           if (built) onAddDrawing(built);
           pendingPointsRef.current = [];
+          previewCacheRef.current = null;
           onPendingStepChange?.(0);
           scheduleOverlayDraw();
           if (!stayInDrawing) onToolUsed?.();
@@ -4938,6 +5279,7 @@ export const ChartCanvas = React.memo(
         return;
       }
 
+      setInteracting(true);
       dragState.current = {
         mode: 'pan',
         startX: x,
@@ -4956,6 +5298,7 @@ export const ChartCanvas = React.memo(
     };
 
     const handlePointerMoveCoords = (x: number, y: number) => {
+      aimedCoordsRef.current = null;
       cursorRef.current = { x, y };
       const inPlotX = x >= layout.plotStartX && x <= layout.plotEndX;
       const overPriceAxis = layout.isLeftAxis ? x < layout.plotStartX : x > layout.plotEndX;
@@ -4981,7 +5324,7 @@ export const ChartCanvas = React.memo(
 
       scheduleOverlayDraw();
 
-      if (dragState.current.mode === 'none' || dragState.current.mode === 'brush') {
+      if (dragState.current.mode === 'none' && activeTool === 'crosshair') {
         const snapIdx = Math.round(layout.xToFloatIndex(x));
         const nextHoverIdx = inPlotX && snapIdx >= 0 && snapIdx < candles.length ? snapIdx : null;
         if (lastHoverIdxRef.current !== nextHoverIdx) {
@@ -4998,16 +5341,18 @@ export const ChartCanvas = React.memo(
       ) {
         if (
           !dragState.current.pointerMoved &&
-          Math.hypot(x - dragState.current.startX, y - dragState.current.startY) <= 4
+          Math.hypot(x - dragState.current.startX, y - dragState.current.startY) <= 2
         ) {
           return;
         }
         dragState.current.pointerMoved = true;
-        const curPt = pointFromCoords(x, y);
+        const handle = dragState.current.editHandle;
+        const disableMag = handle === 'move' || !handle;
+        const curPt = pointFromCoords(x, y, disableMag);
         const dt = curPt.time - dragState.current.startPoint.time;
         const dp = curPt.price - dragState.current.startPoint.price;
         const orig = dragState.current.editOrigin;
-        const handle = dragState.current.editHandle;
+        const useSnap = Boolean(curPt.snapped && !disableMag);
 
         let nextDrawing: DrawingObject | null = null;
         if (orig.type === 'hline') {
@@ -5021,13 +5366,16 @@ export const ChartCanvas = React.memo(
           };
         } else if (orig.type === 'longpos' || orig.type === 'shortpos') {
           if (handle === 'target') {
-            nextDrawing = { ...orig, targetPrice: curPt.price };
+            nextDrawing = { ...orig, targetPrice: useSnap ? curPt.price : orig.targetPrice + dp };
           } else if (handle === 'stop') {
-            nextDrawing = { ...orig, stopPrice: curPt.price };
+            nextDrawing = { ...orig, stopPrice: useSnap ? curPt.price : orig.stopPrice + dp };
           } else if (handle === 'entry') {
-            nextDrawing = { ...orig, entry: curPt };
+            nextDrawing = {
+              ...orig,
+              entry: useSnap ? curPt : { time: orig.entry.time + dt, price: orig.entry.price + dp },
+            };
           } else if (handle === 'endTime') {
-            nextDrawing = { ...orig, endTime: curPt.time };
+            nextDrawing = { ...orig, endTime: useSnap ? curPt.time : orig.endTime + dt };
           } else {
             nextDrawing = {
               ...orig,
@@ -5043,14 +5391,48 @@ export const ChartCanvas = React.memo(
             points: orig.points.map((pt) => ({ time: pt.time + dt, price: pt.price + dp })),
           };
         } else if ('points' in orig && Array.isArray(orig.points)) {
-          nextDrawing = applyEditExtendedDrawing(orig, handle || 'move', curPt, dt, dp);
+          if (handle && handle.startsWith('pt:')) {
+            const ptIdx = Number(handle.slice(3));
+            const basePt = orig.points[ptIdx];
+            const targetPt =
+              useSnap || !basePt ? curPt : { time: basePt.time + dt, price: basePt.price + dp };
+            nextDrawing = {
+              ...orig,
+              points: orig.points.map((pt, i) => (i === ptIdx ? targetPt : pt)),
+            } as DrawingObject;
+          } else {
+            nextDrawing = applyEditExtendedDrawing(orig, handle || 'move', curPt, dt, dp);
+          }
         } else if ('p1' in orig && 'p2' in orig) {
           if (handle === 'p1') {
-            nextDrawing = { ...orig, p1: curPt } as DrawingObject;
+            nextDrawing = {
+              ...orig,
+              p1: useSnap ? curPt : { time: orig.p1.time + dt, price: orig.p1.price + dp },
+            } as DrawingObject;
           } else if (handle === 'p2') {
-            nextDrawing = { ...orig, p2: curPt } as DrawingObject;
-          } else if (handle === 'p3' && 'p3' in orig) {
-            nextDrawing = { ...orig, p3: curPt } as DrawingObject;
+            nextDrawing = {
+              ...orig,
+              p2: useSnap ? curPt : { time: orig.p2.time + dt, price: orig.p2.price + dp },
+            } as DrawingObject;
+          } else if (handle === 'rect_x1y2') {
+            const nextPt = useSnap ? curPt : { time: orig.p1.time + dt, price: orig.p2.price + dp };
+            nextDrawing = {
+              ...orig,
+              p1: { time: nextPt.time, price: orig.p1.price },
+              p2: { time: orig.p2.time, price: nextPt.price },
+            } as DrawingObject;
+          } else if (handle === 'rect_x2y1') {
+            const nextPt = useSnap ? curPt : { time: orig.p2.time + dt, price: orig.p1.price + dp };
+            nextDrawing = {
+              ...orig,
+              p1: { time: orig.p1.time, price: nextPt.price },
+              p2: { time: nextPt.time, price: orig.p2.price },
+            } as DrawingObject;
+          } else if (handle === 'p3' && 'p3' in orig && orig.p3) {
+            nextDrawing = {
+              ...orig,
+              p3: useSnap ? curPt : { time: orig.p3.time + dt, price: orig.p3.price + dp },
+            } as DrawingObject;
           } else if (handle === 'channelOffset' && orig.type === 'channel') {
             nextDrawing = { ...orig, offsetPrice: orig.offsetPrice + dp };
           } else {
@@ -5073,7 +5455,10 @@ export const ChartCanvas = React.memo(
 
         if (nextDrawing) {
           activeDragDrawingRef.current = nextDrawing;
-          if (draggingDrawingId !== orig.id) setDraggingDrawingId(orig.id);
+          if (draggingIdRef.current !== orig.id) {
+            draggingIdRef.current = orig.id;
+            redrawDrawingsCanvas();
+          }
           scheduleOverlayDraw();
         }
         return;
@@ -5094,15 +5479,15 @@ export const ChartCanvas = React.memo(
         }
         const slot = Math.max(layout.slotW, 1);
         const deltaCandles = dx / slot;
-        const maxFutureOffset = Math.max(45, Math.round(visibleCount * 0.78));
+        const maxFutureOffset = Math.max(45, Math.round(visibleCountRef.current * 0.78));
         const nextOffset = Math.max(
           -candles.length + 10,
           Math.min(maxFutureOffset, dragState.current.startOffset - deltaCandles)
         );
-        setRightOffset(nextOffset);
+        const vpPatch: { rightOffset: number; verticalShiftRatio?: number } = { rightOffset: nextOffset };
 
-        if (!autoScale) {
-          const shiftScale = 1 + 0.35 * Math.max(0, pricePaddingScale - 1);
+        if (!autoScaleRef.current) {
+          const shiftScale = 1 + 0.35 * Math.max(0, pricePaddingScaleRef.current - 1);
           const shift = Math.max(
             -4,
             Math.min(
@@ -5110,8 +5495,9 @@ export const ChartCanvas = React.memo(
               dragState.current.startVerticalShift + (dy / Math.max(layout.mainH, 1)) * shiftScale
             )
           );
-          setVerticalShiftRatio(shift);
+          vpPatch.verticalShiftRatio = shift;
         }
+        scheduleViewportUpdate(vpPatch);
 
         const dtMs = Math.max(8, now - kineticRef.current.lastTime);
         const stepDx = x - kineticRef.current.lastX;
@@ -5120,17 +5506,17 @@ export const ChartCanvas = React.memo(
         kineticRef.current.lastX = x;
         kineticRef.current.lastTime = now;
       } else if (dragState.current.mode === 'scaleY') {
-        if (autoScale) onToggleAutoScale();
+        if (autoScaleRef.current) onToggleAutoScale();
         const dy = y - dragState.current.startY;
         const factor = Math.max(0.18, Math.min(12, dragState.current.startScale * Math.exp(dy * 0.007)));
-        setPricePaddingScale(factor);
+        scheduleViewportUpdate({ pricePaddingScale: factor });
       } else if (dragState.current.mode === 'scaleX') {
         const dx = x - dragState.current.startX;
         const factor = Math.max(0.25, Math.min(4, 1 - dx * 0.004));
         const maxBars = Math.min(600, Math.max(220, displayCandles.length));
-        setVisibleCount(
-          Math.max(10, Math.min(maxBars, Math.round(dragState.current.startCount * factor)))
-        );
+        scheduleViewportUpdate({
+          visibleCount: Math.max(10, Math.min(maxBars, Math.round(dragState.current.startCount * factor))),
+        });
       }
     };
 
@@ -5148,10 +5534,13 @@ export const ChartCanvas = React.memo(
           kineticRef.current.rafId = null;
           return;
         }
-        const maxFutureOffset = Math.max(45, Math.round(visibleCount * 0.78));
-        setRightOffset((prev) =>
-          Math.max(-Math.max(candles.length - 10, 0), Math.min(maxFutureOffset, prev + vx))
+        const maxFutureOffset = Math.max(45, Math.round(visibleCountRef.current * 0.78));
+        const nextOff = Math.max(
+          -Math.max(candles.length - 10, 0),
+          Math.min(maxFutureOffset, rightOffsetRef.current + vx)
         );
+        rightOffsetRef.current = nextOff;
+        setRightOffset(nextOff);
         kineticRef.current.rafId = requestAnimationFrame(step);
       };
       kineticRef.current.rafId = requestAnimationFrame(step);
@@ -5162,6 +5551,7 @@ export const ChartCanvas = React.memo(
         clearTimeout(longPressTimerRef.current);
         longPressTimerRef.current = null;
       }
+      setInteracting(false);
       const wasPan = dragState.current.mode === 'pan';
       const wasEditDrawing = dragState.current.mode === 'editDrawing';
       const didMove = Boolean(dragState.current.pointerMoved);
@@ -5169,7 +5559,12 @@ export const ChartCanvas = React.memo(
       const tapY = dragState.current.lastY ?? dragState.current.startY;
       const committedDrag = activeDragDrawingRef.current;
       activeDragDrawingRef.current = null;
-      if (draggingDrawingId !== null) setDraggingDrawingId(null);
+      const pendingSel = pendingSelectIdRef.current;
+      pendingSelectIdRef.current = null;
+      if (draggingIdRef.current !== null) {
+        draggingIdRef.current = null;
+        redrawDrawingsCanvas();
+      }
 
       const brushPts = brushPointsRef.current;
       if (dragState.current.mode === 'brush' && brushPts && brushPts.length > 1) {
@@ -5188,6 +5583,9 @@ export const ChartCanvas = React.memo(
         if (!stayInDrawing) onToolUsed?.();
       }
       dragState.current.mode = 'none';
+      if (pendingSel) {
+        onSelectDrawing?.(pendingSel);
+      }
       if (wasEditDrawing && committedDrag && didMove) {
         onUpdateDrawing?.(committedDrag);
       }
@@ -5216,13 +5614,23 @@ export const ChartCanvas = React.memo(
       }
     };
 
+    const refreshCanvasRect = (target: HTMLCanvasElement) => {
+      const rect = target.getBoundingClientRect();
+      canvasRectRef.current = { left: rect.left, top: rect.top };
+      return canvasRectRef.current;
+    };
+
+    const getCanvasRect = (target: HTMLCanvasElement) => {
+      return canvasRectRef.current ?? refreshCanvasRect(target);
+    };
+
     const getMouseCoords = (e: React.MouseEvent<HTMLCanvasElement>) => {
-      const rect = e.currentTarget.getBoundingClientRect();
+      const rect = getCanvasRect(e.currentTarget);
       return { x: e.clientX - rect.left, y: e.clientY - rect.top };
     };
 
-    const getTouchCoords = (touch: React.Touch, target: HTMLCanvasElement) => {
-      const rect = target.getBoundingClientRect();
+    const getTouchCoords = (touch: Touch, target: HTMLCanvasElement) => {
+      const rect = getCanvasRect(target);
       return { x: touch.clientX - rect.left, y: touch.clientY - rect.top };
     };
 
@@ -5232,6 +5640,7 @@ export const ChartCanvas = React.memo(
         xRatio: Math.max(0.02, Math.min(0.98, (x - layout.plotStartX) / Math.max(layout.plotW, 1))),
         yRatio: Math.max(0.02, Math.min(0.98, y / Math.max(layout.mainH, 1))),
       };
+      lastTapRef.current = { time: 0, x: 0, y: 0 };
       if (
         activeTool === 'text' ||
         activeTool === 'pricelabel' ||
@@ -5248,7 +5657,12 @@ export const ChartCanvas = React.memo(
       if (isSingleClickTool(activeTool)) {
         const built = buildDrawingFromPending(activeTool, [pt], meta, activeStamp, screenRatio);
         if (built) onAddDrawing(built);
-        if (!stayInDrawing) onToolUsed?.();
+        previewCacheRef.current = null;
+        if (!stayInDrawing) {
+          aimedCoordsRef.current = null;
+          cursorRef.current = null;
+          onToolUsed?.();
+        }
         return;
       }
       const pendingList = pendingPointsRef.current;
@@ -5256,6 +5670,8 @@ export const ChartCanvas = React.memo(
       if (req === 'poly') {
         const nextPts = [...pendingList, pt];
         pendingPointsRef.current = nextPts;
+        aimedCoordsRef.current = { x, y };
+        cursorRef.current = { x, y };
         onPendingStepChange?.(nextPts.length);
         scheduleOverlayDraw();
         return;
@@ -5264,6 +5680,8 @@ export const ChartCanvas = React.memo(
       if (pendingList.length + 1 < neededCount) {
         const nextPts = [...pendingList, pt];
         pendingPointsRef.current = nextPts;
+        aimedCoordsRef.current = { x, y };
+        cursorRef.current = { x, y };
         onPendingStepChange?.(nextPts.length);
         scheduleOverlayDraw();
       } else {
@@ -5271,32 +5689,44 @@ export const ChartCanvas = React.memo(
         const built = buildDrawingFromPending(activeTool, finalPts, meta, activeStamp, screenRatio);
         if (built) onAddDrawing(built);
         pendingPointsRef.current = [];
+        previewCacheRef.current = null;
         onPendingStepChange?.(0);
+        if (!stayInDrawing) {
+          aimedCoordsRef.current = null;
+          cursorRef.current = null;
+          onToolUsed?.();
+        } else {
+          aimedCoordsRef.current = { x, y };
+          cursorRef.current = { x, y };
+        }
         scheduleOverlayDraw();
-        if (!stayInDrawing) onToolUsed?.();
       }
     };
 
-    const handleTouchStart = (e: React.TouchEvent<HTMLCanvasElement>) => {
+    const handleNativeTouchStart = (e: TouchEvent) => {
+      if (e.cancelable) e.preventDefault();
+      const target = e.currentTarget as HTMLCanvasElement;
       lastTouchActivityRef.current = Date.now();
+      const rect = refreshCanvasRect(target);
       if (longPressTimerRef.current !== null) {
         clearTimeout(longPressTimerRef.current);
         longPressTimerRef.current = null;
       }
       touchCrosshairActiveRef.current = false;
+      pendingDoubleTapDrawRef.current = null;
 
       if (e.touches.length === 2) {
         stopKinetic();
+        setInteracting(true);
         touchDrawingAimRef.current = null;
-        const rect = e.currentTarget.getBoundingClientRect();
         const dx = e.touches[0].clientX - e.touches[1].clientX;
         const dy = e.touches[0].clientY - e.touches[1].clientY;
         const midX = (e.touches[0].clientX + e.touches[1].clientX) * 0.5 - rect.left;
         const initialDist = Math.max(12, Math.hypot(dx, dy));
         pinchState.current = {
           dist: initialDist,
-          startCount: visibleCount,
-          startOffset: rightOffset,
+          startCount: visibleCountRef.current,
+          startOffset: rightOffsetRef.current,
           midX,
         };
         lastAppliedPinchDistRef.current = initialDist;
@@ -5306,43 +5736,48 @@ export const ChartCanvas = React.memo(
       }
       if (e.touches.length === 1) {
         if (pinchState.current !== null || Date.now() < pinchCooldownUntilRef.current) return;
-        const { x, y } = getTouchCoords(e.touches[0], e.currentTarget);
+        const { x, y } = getTouchCoords(e.touches[0], target);
         const inPlotTap = x >= layout.plotStartX && x <= layout.plotEndX;
 
-        // Mobile Double-Tap: Price axis resets AutoScale, Drawing opens Settings Modal, Empty Chart resets View
+        // Mobile Double-Tap (only in crosshair mode so rapid drawing taps never reset zoom or interrupt dragging)
         const now = Date.now();
         if (
+          activeTool === 'crosshair' &&
           now - lastTapRef.current.time < 340 &&
           Math.hypot(x - lastTapRef.current.x, y - lastTapRef.current.y) < 34
         ) {
-          stopKinetic();
-          dragState.current.mode = 'none';
-          touchDrawingAimRef.current = null;
           lastTapRef.current = { time: 0, x: 0, y: 0 };
           const overAxisTap = layout.isLeftAxis ? x < layout.plotStartX : x > layout.plotEndX;
           if (overAxisTap) {
+            stopKinetic();
+            dragState.current.mode = 'none';
+            touchDrawingAimRef.current = null;
             setPricePaddingScale(1);
             setVerticalShiftRatio(0);
-            if (!autoScale) onToggleAutoScale();
+            if (!autoScaleRef.current) onToggleAutoScale();
             return;
           }
-          if (activeTool === 'crosshair' && inPlotTap && y <= layout.mainH) {
+          if (inPlotTap && y <= layout.mainH) {
             const hit = hitTestDrawings(x, y);
             if (hit) {
-              onSelectDrawing?.(hit.id);
-              onOpenDrawingSettings?.(hit.id);
+              // Defer opening settings until touchend if user doesn't drag
+              pendingDoubleTapDrawRef.current = hit.id;
+              handlePointerDownCoords(x, y);
               return;
             }
           }
+          stopKinetic();
+          dragState.current.mode = 'none';
+          touchDrawingAimRef.current = null;
           setVisibleCount(86);
           setRightOffset(marginRightBars);
           setPricePaddingScale(1);
           setVerticalShiftRatio(0);
           return;
         }
-        lastTapRef.current = { time: now, x, y };
+        lastTapRef.current = activeTool === 'crosshair' ? { time: now, x, y } : { time: 0, x: 0, y: 0 };
 
-        // TradingView Mobile Precision Crosshair Aiming for Drawing Tools (non-freehand)
+        // TradingView Mobile Precision Crosshair Aiming for Drawing Tools (relative delta drag + tap to set point)
         if (
           activeTool !== 'crosshair' &&
           activeTool !== 'brush' &&
@@ -5350,19 +5785,18 @@ export const ChartCanvas = React.memo(
           inPlotTap &&
           y <= layout.mainH
         ) {
+          setInteracting(true);
+          const base = aimedCoordsRef.current ?? cursorRef.current ?? { x, y };
           touchDrawingAimRef.current = {
             startX: x,
             startY: y,
-            currentX: x,
-            currentY: y,
+            baseX: base.x,
+            baseY: base.y,
+            currentX: base.x,
+            currentY: base.y,
             moved: false,
           };
-          cursorRef.current = { x, y };
-          const snapIdx = Math.round(layout.xToFloatIndex(x));
-          if (snapIdx >= 0 && snapIdx < candles.length) {
-            lastHoverIdxRef.current = snapIdx;
-            onHoverCandle(candles[snapIdx], snapIdx);
-          }
+          cursorRef.current = { x: base.x, y: base.y };
           scheduleOverlayDraw();
           return;
         }
@@ -5392,7 +5826,9 @@ export const ChartCanvas = React.memo(
       }
     };
 
-    const handleTouchMove = (e: React.TouchEvent<HTMLCanvasElement>) => {
+    const handleNativeTouchMove = (e: TouchEvent) => {
+      if (e.cancelable) e.preventDefault();
+      const target = e.currentTarget as HTMLCanvasElement;
       lastTouchActivityRef.current = Date.now();
       if (e.touches.length === 2) {
         if (longPressTimerRef.current !== null) {
@@ -5401,7 +5837,8 @@ export const ChartCanvas = React.memo(
         }
         touchCrosshairActiveRef.current = false;
         touchDrawingAimRef.current = null;
-        const rect = e.currentTarget.getBoundingClientRect();
+        pendingDoubleTapDrawRef.current = null;
+        const rect = getCanvasRect(target);
         const dx = e.touches[0].clientX - e.touches[1].clientX;
         const dy = e.touches[0].clientY - e.touches[1].clientY;
         const midX = (e.touches[0].clientX + e.touches[1].clientX) * 0.5 - rect.left;
@@ -5409,8 +5846,8 @@ export const ChartCanvas = React.memo(
         if (!pinchState.current) {
           pinchState.current = {
             dist,
-            startCount: visibleCount,
-            startOffset: rightOffset,
+            startCount: visibleCountRef.current,
+            startOffset: rightOffsetRef.current,
             midX,
           };
           lastAppliedPinchDistRef.current = dist;
@@ -5429,35 +5866,29 @@ export const ChartCanvas = React.memo(
         const deltaCount = targetCount - pinchState.current.startCount;
         const panBars = (midX - pinchState.current.midX) / Math.max(layout.slotW, 1);
         const maxFutureOffset = Math.max(45, Math.round(targetCount * 0.78));
-        setVisibleCount(targetCount);
-        setRightOffset(
-          Math.max(
+        scheduleViewportUpdate({
+          visibleCount: targetCount,
+          rightOffset: Math.max(
             -Math.max(displayCandles.length - 10, 0),
             Math.min(maxFutureOffset, pinchState.current.startOffset + deltaCount * fracFromRight - panBars)
-          )
-        );
+          ),
+        });
         return;
       }
       if (e.touches.length === 1) {
-        const { x, y } = getTouchCoords(e.touches[0], e.currentTarget);
+        const { x, y } = getTouchCoords(e.touches[0], target);
 
         if (touchDrawingAimRef.current) {
-          touchDrawingAimRef.current.currentX = x;
-          touchDrawingAimRef.current.currentY = y;
-          if (
-            Math.hypot(x - touchDrawingAimRef.current.startX, y - touchDrawingAimRef.current.startY) > 8
-          ) {
-            touchDrawingAimRef.current.moved = true;
+          const aim = touchDrawingAimRef.current;
+          const nextX = Math.max(layout.plotStartX, Math.min(layout.plotEndX, aim.baseX + (x - aim.startX)));
+          const nextY = Math.max(4, Math.min(layout.mainH, aim.baseY + (y - aim.startY)));
+          aim.currentX = nextX;
+          aim.currentY = nextY;
+          if (Math.hypot(x - aim.startX, y - aim.startY) > 6) {
+            aim.moved = true;
           }
-          cursorRef.current = { x, y };
-          const snapIdx = Math.round(layout.xToFloatIndex(x));
-          const inPlotMove = x >= layout.plotStartX && x <= layout.plotEndX;
-          const nextHoverIdx =
-            inPlotMove && snapIdx >= 0 && snapIdx < candles.length ? snapIdx : null;
-          if (lastHoverIdxRef.current !== nextHoverIdx) {
-            lastHoverIdxRef.current = nextHoverIdx;
-            onHoverCandle(nextHoverIdx !== null ? candles[nextHoverIdx] : null, nextHoverIdx);
-          }
+          cursorRef.current = { x: nextX, y: nextY };
+          aimedCoordsRef.current = { x: nextX, y: nextY };
           scheduleOverlayDraw();
           return;
         }
@@ -5495,13 +5926,15 @@ export const ChartCanvas = React.memo(
       }
     };
 
-    const handleTouchEnd = (e: React.TouchEvent<HTMLCanvasElement>) => {
+    const handleNativeTouchEnd = (e: TouchEvent) => {
+      if (e.cancelable) e.preventDefault();
       lastTouchActivityRef.current = Date.now();
       if (longPressTimerRef.current !== null) {
         clearTimeout(longPressTimerRef.current);
         longPressTimerRef.current = null;
       }
       if (touchDrawingAimRef.current && e.touches.length === 0) {
+        setInteracting(false);
         const aim = touchDrawingAimRef.current;
         touchDrawingAimRef.current = null;
         if (aim.moved) {
@@ -5510,28 +5943,21 @@ export const ChartCanvas = React.memo(
           cursorRef.current = { x: aim.currentX, y: aim.currentY };
           scheduleOverlayDraw();
         } else {
-          // User tapped cleanly: commit at previously aimed coordinates if tapping near it, else tap spot
-          const prevAim = aimedCoordsRef.current;
-          aimedCoordsRef.current = null;
-          const commitX =
-            prevAim && Math.hypot(aim.currentX - prevAim.x, aim.currentY - prevAim.y) <= 38
-              ? prevAim.x
-              : aim.currentX;
-          const commitY =
-            prevAim && Math.hypot(aim.currentX - prevAim.x, aim.currentY - prevAim.y) <= 38
-              ? prevAim.y
-              : aim.currentY;
-          commitTouchDrawingPoint(commitX, commitY);
+          // User tapped cleanly: commit at aimed crosshair coordinates (or tap coords if none)
+          const commitPt = aimedCoordsRef.current ?? { x: aim.startX, y: aim.startY };
+          commitTouchDrawingPoint(commitPt.x, commitPt.y);
         }
         return;
       }
       if (touchCrosshairActiveRef.current && e.touches.length === 0) {
+        setInteracting(false);
         touchCrosshairActiveRef.current = false;
         scheduleOverlayDraw();
         return;
       }
       if (pinchState.current) {
         if (e.touches.length < 2) {
+          setInteracting(false);
           pinchState.current = null;
           pinchCooldownUntilRef.current = Date.now() + 260;
           dragState.current.mode = 'none';
@@ -5539,32 +5965,78 @@ export const ChartCanvas = React.memo(
         return;
       }
       if (e.touches.length === 0) {
+        const dblDrawId = pendingDoubleTapDrawRef.current;
+        pendingDoubleTapDrawRef.current = null;
+        const didMove = Boolean(dragState.current.pointerMoved);
         finishPointer();
+        if (dblDrawId && !didMove) {
+          onSelectDrawing?.(dblDrawId);
+          onOpenDrawingSettings?.(dblDrawId);
+        }
       }
     };
 
-    const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
+    const handleNativeWheel = (e: WheelEvent) => {
       e.preventDefault();
       stopKinetic();
-      const { x } = getMouseCoords(e);
+      const target = e.currentTarget as HTMLCanvasElement;
+      const rect = getCanvasRect(target);
+      const x = e.clientX - rect.left;
       if (Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey) {
         const delta = (e.shiftKey ? e.deltaY : e.deltaX) / Math.max(layout.slotW, 2);
-        const maxFuture = Math.max(45, Math.round(visibleCount * 0.78));
-        setRightOffset((prev) =>
-          Math.max(-Math.max(candles.length - 10, 0), Math.min(maxFuture, prev + delta * 0.9))
+        const maxFuture = Math.max(45, Math.round(visibleCountRef.current * 0.78));
+        const nextOff = Math.max(
+          -Math.max(candles.length - 10, 0),
+          Math.min(maxFuture, rightOffsetRef.current + delta * 0.9)
         );
+        scheduleViewportUpdate({ rightOffset: nextOff });
         return;
       }
       const zoomFactor = e.deltaY > 0 ? 1.12 : 0.89;
-      zoomAroundX(visibleCount * zoomFactor, x);
+      zoomAroundX(visibleCountRef.current * zoomFactor, x, visibleCountRef.current, rightOffsetRef.current);
     };
 
+    const nativeListenersRef = useRef({
+      touchstart: handleNativeTouchStart,
+      touchmove: handleNativeTouchMove,
+      touchend: handleNativeTouchEnd,
+      wheel: handleNativeWheel,
+    });
+    nativeListenersRef.current = {
+      touchstart: handleNativeTouchStart,
+      touchmove: handleNativeTouchMove,
+      touchend: handleNativeTouchEnd,
+      wheel: handleNativeWheel,
+    };
+
+    useEffect(() => {
+      const el = baseCanvasRef.current;
+      if (!el) return;
+      const onStart = (ev: TouchEvent) => nativeListenersRef.current.touchstart(ev);
+      const onMove = (ev: TouchEvent) => nativeListenersRef.current.touchmove(ev);
+      const onEnd = (ev: TouchEvent) => nativeListenersRef.current.touchend(ev);
+      const onWheel = (ev: WheelEvent) => nativeListenersRef.current.wheel(ev);
+      el.addEventListener('touchstart', onStart, { passive: false });
+      el.addEventListener('touchmove', onMove, { passive: false });
+      el.addEventListener('touchend', onEnd, { passive: false });
+      el.addEventListener('touchcancel', onEnd, { passive: false });
+      el.addEventListener('wheel', onWheel, { passive: false });
+      return () => {
+        el.removeEventListener('touchstart', onStart);
+        el.removeEventListener('touchmove', onMove);
+        el.removeEventListener('touchend', onEnd);
+        el.removeEventListener('touchcancel', onEnd);
+        el.removeEventListener('wheel', onWheel);
+      };
+    }, []);
+
     const handleDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
-      if (Date.now() - lastTouchActivityRef.current < 450) return;
+      if (Date.now() - lastTouchActivityRef.current < 800) return;
       if ((activeTool === 'path' || activeTool === 'polyline') && pendingPointsRef.current.length >= 2) {
         const built = buildDrawingFromPending(activeTool, pendingPointsRef.current, meta, activeStamp);
         if (built) onAddDrawing(built);
         pendingPointsRef.current = [];
+        previewCacheRef.current = null;
         onPendingStepChange?.(0);
         scheduleOverlayDraw();
         if (!stayInDrawing) onToolUsed?.();
@@ -5587,6 +6059,7 @@ export const ChartCanvas = React.memo(
           return;
         }
       }
+      if (activeTool !== 'crosshair') return;
       setVisibleCount(86);
       setRightOffset(marginRightBars);
       setPricePaddingScale(1);
@@ -5635,17 +6108,18 @@ export const ChartCanvas = React.memo(
         <canvas
           ref={baseCanvasRef}
           onMouseDown={(e) => {
-            if (Date.now() - lastTouchActivityRef.current < 450) return;
+            if (Date.now() - lastTouchActivityRef.current < 800) return;
+            refreshCanvasRect(e.currentTarget);
             const { x, y } = getMouseCoords(e);
             handlePointerDownCoords(x, y);
           }}
           onMouseMove={(e) => {
-            if (Date.now() - lastTouchActivityRef.current < 450) return;
+            if (Date.now() - lastTouchActivityRef.current < 800) return;
             const { x, y } = getMouseCoords(e);
             handlePointerMoveCoords(x, y);
           }}
           onMouseUp={() => {
-            if (Date.now() - lastTouchActivityRef.current < 450) return;
+            if (Date.now() - lastTouchActivityRef.current < 800) return;
             finishPointer();
           }}
           onMouseLeave={() => {
@@ -5655,13 +6129,8 @@ export const ChartCanvas = React.memo(
             scheduleOverlayDraw();
             onHoverCandle(null, null);
           }}
-          onTouchStart={handleTouchStart}
-          onTouchMove={handleTouchMove}
-          onTouchEnd={handleTouchEnd}
-          onTouchCancel={handleTouchEnd}
-          onWheel={handleWheel}
           onDoubleClick={handleDoubleClick}
-          className={`block w-full h-full touch-none ${
+          className={`block w-full h-full touch-none will-change-transform ${
             activeTool === 'crosshair' ? 'cursor-crosshair' : 'cursor-cell'
           }`}
         />
@@ -5669,13 +6138,13 @@ export const ChartCanvas = React.memo(
         {/* Layer 2: Committed Drawings Canvas (fast redraws isolated from candles/indicators) */}
         <canvas
           ref={drawingsCanvasRef}
-          className="pointer-events-none absolute inset-0 w-full h-full"
+          className="pointer-events-none absolute inset-0 w-full h-full will-change-transform"
         />
 
         {/* Layer 3: High-FPS Crosshair, Live Preview, Dragging & Countdown Overlay Canvas */}
         <canvas
           ref={overlayCanvasRef}
-          className="pointer-events-none absolute inset-0 w-full h-full"
+          className="pointer-events-none absolute inset-0 w-full h-full will-change-transform"
         />
 
         {/* 1-Click Quick Buy / Sell Overlay (TradingView style: Sell | Spread | Buy) */}
@@ -5724,14 +6193,14 @@ export const ChartCanvas = React.memo(
           </button>
         )}
 
-        {/* Subtle NexTick Mark in Bottom-Left */}
+        {/* Subtle M-5 Mark in Bottom-Left */}
         {chartSettings.showWatermark && (
           <div
-            className={`absolute bottom-[64px] pointer-events-none select-none opacity-45 font-bold text-xs tracking-tighter text-slate-500 dark:text-slate-400 ${
+            className={`absolute bottom-[64px] pointer-events-none select-none opacity-45 font-bold text-xs tracking-tight text-slate-500 dark:text-sky-400/70 ${
               layout.isLeftAxis ? 'left-[92px]' : 'left-3'
             }`}
           >
-            NT
+            M-5
           </div>
         )}
 

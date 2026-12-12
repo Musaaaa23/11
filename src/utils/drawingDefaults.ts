@@ -12,6 +12,7 @@ import type {
 } from '../types/market';
 
 export const THREE_POINT_TOOLS = new Set<DrawingTool>([
+  'channel',
   'fibext',
   'fib_channel',
   'fib_trend_time',

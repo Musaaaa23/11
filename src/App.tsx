@@ -4,6 +4,7 @@ import {
   ArrowLeftToLine,
   Ban,
   Bell,
+  BellPlus,
   Bookmark,
   BookOpen,
   Calendar,
@@ -24,6 +25,7 @@ import {
   EyeOff,
   Flag,
   Globe,
+  GraduationCap,
   Grid2x2,
   GripVertical,
   HelpCircle,
@@ -57,6 +59,7 @@ import {
   Settings,
   Share,
   ShieldAlert,
+  ShieldCheck,
   SkipBack,
   SkipForward,
   SlidersHorizontal,
@@ -108,7 +111,9 @@ import { ModerationPanelModal } from './components/modals/ModerationPanelModal';
 import { ReportContentModal } from './components/modals/ReportContentModal';
 import { SymbolInfoModal } from './components/modals/SymbolInfoModal';
 import { SymbolSearchModal } from './components/modals/SymbolSearchModal';
+import { VerifiedBrokersModal } from './components/modals/VerifiedBrokersModal';
 import { BottomTradingDrawer } from './components/trading/BottomTradingDrawer';
+import { BullBearQuickTradeBar } from './components/trading/BullBearQuickTradeBar';
 import { PaperTradingPanel } from './components/trading/PaperTradingPanel';
 import { AlertsView } from './components/views/AlertsView';
 import { CommunityView } from './components/views/CommunityView';
@@ -116,6 +121,11 @@ import { InsightsView } from './components/views/InsightsView';
 import { MarketsScreenerView } from './components/views/MarketsScreenerView';
 import { ProfileView } from './components/views/ProfileView';
 import { WatchlistSidebar } from './components/watchlist/WatchlistSidebar';
+import {
+  M5BrandMark,
+  M5HeaderLockup,
+  M5_DRAGON_WATERMARK_SRC,
+} from './components/common/M5BrandMark';
 import { InstrumentIcon } from './components/common/MarketIcons';
 import { PWAInstallButton } from './components/pwa/PWAInstallButton';
 import { OfflineIndicator } from './components/pwa/OfflineIndicator';
@@ -392,7 +402,7 @@ const DesktopPaneOhlcvBar: React.FC<DesktopPaneOhlcvBarProps> = React.memo(({
       dir="ltr"
       className={`flex flex-wrap items-center gap-2 font-mono-tabular text-[11px] rounded ${
         showStatusBg
-          ? 'px-1.5 py-0.5 bg-white/80 dark:bg-[#0B0E14]/80 backdrop-blur-[2px]'
+          ? 'px-1.5 py-0.5 bg-white/90 dark:bg-[#0B0E14]/90'
           : 'bg-transparent'
       }`}
     >
@@ -722,6 +732,26 @@ export default function App() {
     hoveredCandleRef.current = c;
     for (const fn of hoverListenersRef.current) fn();
   }, []);
+  const chartInteractingRef = useRef<boolean>(false);
+  const chartInteractionCooldownUntilRef = useRef<number>(0);
+  const activeToolRef = useRef<DrawingTool>(activeTool);
+  activeToolRef.current = activeTool;
+  const pendingStepCountRef = useRef<number>(pendingStepCount);
+  pendingStepCountRef.current = pendingStepCount;
+  const isChartBusyForTicks = useCallback(
+    () =>
+      chartInteractingRef.current ||
+      activeToolRef.current !== 'crosshair' ||
+      pendingStepCountRef.current > 0 ||
+      Date.now() < chartInteractionCooldownUntilRef.current,
+    []
+  );
+  const handleChartInteractingChange = useCallback((interacting: boolean) => {
+    chartInteractingRef.current = interacting;
+    if (!interacting) {
+      chartInteractionCooldownUntilRef.current = Date.now() + 1100;
+    }
+  }, []);
   const [showWatchlist, setShowWatchlist] = useState<boolean>(() => {
     try {
       const saved = localStorage.getItem('nextick_show_watchlist_v1');
@@ -882,6 +912,7 @@ export default function App() {
   const [reportDraft, setReportDraft] = useState<ReportTargetDraft | null>(null);
   const [moderationPanelOpen, setModerationPanelOpen] = useState<boolean>(false);
   const [menuSettingsOpen, setMenuSettingsOpen] = useState<boolean>(false);
+  const [brokersModalOpen, setBrokersModalOpen] = useState<boolean>(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   const isPlatformAdmin = useMemo(
@@ -999,19 +1030,22 @@ export default function App() {
   ]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem('nextick_alerts', JSON.stringify(alerts));
-      localStorage.setItem('nextick_paper_balance', String(paperBalance));
-      localStorage.setItem('nextick_paper_positions', JSON.stringify(paperPositions));
-      localStorage.setItem('nextick_comm_scripts_v1', JSON.stringify(activeCommunityIds));
-      localStorage.setItem('nextick_chart_settings', JSON.stringify(chartSettings));
-      localStorage.setItem(
-        'nextick_layout_v1',
-        JSON.stringify({ layoutMode, panes, activePaneId })
-      );
-    } catch {
-      // ignore storage errors
-    }
+    const timer = window.setTimeout(() => {
+      try {
+        localStorage.setItem('nextick_alerts', JSON.stringify(alerts));
+        localStorage.setItem('nextick_paper_balance', String(paperBalance));
+        localStorage.setItem('nextick_paper_positions', JSON.stringify(paperPositions));
+        localStorage.setItem('nextick_comm_scripts_v1', JSON.stringify(activeCommunityIds));
+        localStorage.setItem('nextick_chart_settings', JSON.stringify(chartSettings));
+        localStorage.setItem(
+          'nextick_layout_v1',
+          JSON.stringify({ layoutMode, panes, activePaneId })
+        );
+      } catch {
+        // ignore storage errors
+      }
+    }, 200);
+    return () => window.clearTimeout(timer);
   }, [
     alerts,
     paperBalance,
@@ -1526,9 +1560,9 @@ export default function App() {
       pendingWsTicks.set(binanceSym, { price, changePercent, high, low });
     });
 
-    // Flush live WebSocket updates smoothly (~1x/sec) so the chart remains responsive during pinch/pan
+    // Flush live WebSocket updates smoothly (~1x/sec) so the chart remains responsive during drawing/pinch/pan
     const wsFlushInterval = setInterval(() => {
-      if (pendingWsTicks.size === 0) return;
+      if (isChartBusyForTicks() || pendingWsTicks.size === 0) return;
       const snapshot = new Map(pendingWsTicks);
       pendingWsTicks.clear();
 
@@ -1603,7 +1637,7 @@ export default function App() {
     let lastXauCandleSyncAt = Date.now();
 
     const syncVisibleXauCandles = async () => {
-      if (!xauMeta || xauBarsSyncInFlight) return;
+      if (!xauMeta || xauBarsSyncInFlight || isChartBusyForTicks()) return;
       const xauPanes = visiblePanes.filter(
         (p) => p.symbol === xauMeta.symbol && !historicalWindowByPane[p.id]
       );
@@ -1614,7 +1648,7 @@ export default function App() {
         await Promise.all(
           xauPanes.map(async (pane) => {
             const res = await fetchSymbolCandles(xauMeta, pane.timeframe, 240, true);
-            if (res.isLiveApi && res.candles.length > 0) {
+            if (res.isLiveApi && res.candles.length > 0 && !isChartBusyForTicks()) {
               setCandlesByPane((prev) => {
                 const curList = prev[pane.id] ?? [];
                 const merged = mergeCandleTail(curList, res.candles);
@@ -1631,11 +1665,11 @@ export default function App() {
 
     const xauInterval = xauMeta
       ? setInterval(async () => {
-          if (xauInFlight) return;
+          if (xauInFlight || isChartBusyForTicks()) return;
           xauInFlight = true;
           try {
             const xau = await fetchLiveXauQuoteClient();
-            if (!xau) return;
+            if (!xau || isChartBusyForTicks()) return;
 
             setQuotes((prev) => {
               const cur = prev.XAUUSD;
@@ -1721,7 +1755,7 @@ export default function App() {
     let lastOilCandleSyncAt = Date.now();
 
     const syncVisibleOilCandles = async () => {
-      if (!oilMeta || oilBarsSyncInFlight) return;
+      if (!oilMeta || oilBarsSyncInFlight || isChartBusyForTicks()) return;
       const oilPanes = visiblePanes.filter(
         (p) => p.symbol === oilMeta.symbol && !historicalWindowByPane[p.id]
       );
@@ -1732,7 +1766,7 @@ export default function App() {
         await Promise.all(
           oilPanes.map(async (pane) => {
             const res = await fetchSymbolCandles(oilMeta, pane.timeframe, 240, true);
-            if (res.isLiveApi && res.candles.length > 0) {
+            if (res.isLiveApi && res.candles.length > 0 && !isChartBusyForTicks()) {
               setCandlesByPane((prev) => {
                 const curList = prev[pane.id] ?? [];
                 const merged = mergeCandleTail(curList, res.candles);
@@ -1749,11 +1783,11 @@ export default function App() {
 
     const oilInterval = oilMeta
       ? setInterval(async () => {
-          if (oilInFlight) return;
+          if (oilInFlight || isChartBusyForTicks()) return;
           oilInFlight = true;
           try {
             const oil = await fetchLiveOilQuoteClient();
-            if (!oil) return;
+            if (!oil || isChartBusyForTicks()) return;
 
             setQuotes((prev) => {
               const cur = prev.USOIL;
@@ -1833,6 +1867,7 @@ export default function App() {
       : null;
 
     const interval = setInterval(() => {
+      if (isChartBusyForTicks()) return;
       setQuotes((prev) => {
         let changed = false;
         const next = { ...prev };
@@ -3168,7 +3203,7 @@ export default function App() {
     if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
       try {
         await navigator.share({
-          title: `${activeMeta.displaySymbol} · NexTick`,
+          title: `${activeMeta.displaySymbol} · M-5`,
           text,
           url: window.location.href,
         });
@@ -3299,7 +3334,7 @@ export default function App() {
   }, [visiblePanes, lang]);
 
   return (
-    <div className="h-screen w-screen flex flex-col overflow-hidden bg-white dark:bg-[#0B0E14] text-slate-900 dark:text-slate-100">
+    <div className="h-screen w-screen flex flex-col overflow-hidden bg-white dark:bg-[#060A13] text-slate-900 dark:text-slate-100">
       {!(isChartFullscreen && activeTab === 'charts') && (
         <TopHeader
           activeTab={activeTab}
@@ -3327,7 +3362,7 @@ export default function App() {
         <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
 
           {/* Desktop / Laptop Chart Workspace Toolbar (TradingView Desktop parity) */}
-          <div className="hidden md:flex h-10 shrink-0 border-b border-slate-200 dark:border-[#1E2638] bg-white dark:bg-[#121722] px-2.5 xl:px-3.5 items-center justify-between gap-2 overflow-x-auto no-scrollbar">
+          <div className="hidden md:flex h-10 shrink-0 border-b border-slate-200 dark:border-[#1B2845] bg-white dark:bg-[#080E1B] px-2.5 xl:px-3.5 items-center justify-between gap-2 overflow-x-auto no-scrollbar">
             <div className="flex items-center gap-1 xl:gap-1.5 shrink-0">
               {/* Symbol Picker */}
               <button
@@ -3927,7 +3962,7 @@ export default function App() {
                           type="button"
                           onClick={() => setIsStreaming((v) => !v)}
                           title={isStreaming ? t(lang, 'liveStream') : t(lang, 'paused')}
-                          className="pointer-events-auto inline-flex items-center rounded-full overflow-hidden h-5 shrink-0 border border-slate-200/70 dark:border-[#1E2638] bg-white/75 dark:bg-[#171E2C]/75 backdrop-blur-[2px] cursor-pointer"
+                          className="pointer-events-auto inline-flex items-center rounded-full overflow-hidden h-5 shrink-0 border border-slate-200/70 dark:border-[#1E2638] bg-white/90 dark:bg-[#171E2C]/90 cursor-pointer"
                         >
                           <span className="px-1.5 h-full flex items-center justify-center text-slate-700 dark:text-slate-200 text-[10px] font-bold leading-none">
                             <span
@@ -3968,7 +4003,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => setSearchOpen(true)}
-                        className="pointer-events-auto w-full inline-flex items-center justify-between gap-1 px-2 py-1 rounded-md border border-slate-200/80 dark:border-[#1E2638] bg-white/85 dark:bg-[#121722]/85 backdrop-blur-[2px] text-[11px] font-mono-tabular font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
+                        className="pointer-events-auto w-full inline-flex items-center justify-between gap-1 px-2 py-1 rounded-md border border-slate-200/80 dark:border-[#1E2638] bg-white/92 dark:bg-[#121722]/92 text-[11px] font-mono-tabular font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
                       >
                         <span className="truncate">{activeMeta.currency}</span>
                         <ChevronDown className="w-3 h-3 text-slate-400 shrink-0" />
@@ -4152,6 +4187,7 @@ export default function App() {
                       onHoverCandle={isPaneFocused ? handleHoverCandle : noopHoverCandle}
                       onPendingStepChange={isPaneFocused ? setPendingStepCount : noopPendingStep}
                       onToolUsed={handleChartToolUsed}
+                      onInteractingChange={handleChartInteractingChange}
                     />
                   </div>
                 );
@@ -4214,7 +4250,7 @@ export default function App() {
                 const isPoly = req === 'poly';
                 const totalSteps = typeof req === 'number' ? req : 0;
                 return (
-                  <div className="absolute top-0 inset-x-0 md:top-2.5 md:inset-x-auto md:left-1/2 md:-translate-x-1/2 z-20 flex items-center justify-between gap-3 px-4 py-2.5 md:rounded-xl bg-[#131722]/95 text-white backdrop-blur-md border-b md:border border-slate-800 shadow-xl text-xs md:w-max md:max-w-[94vw]">
+                  <div className="absolute top-0 inset-x-0 md:top-2.5 md:inset-x-auto md:left-1/2 md:-translate-x-1/2 z-20 flex items-center justify-between gap-3 px-4 py-2.5 md:rounded-xl bg-[#131722] text-white border-b md:border border-slate-800 shadow-xl text-xs md:w-max md:max-w-[94vw]">
                     <button
                       type="button"
                       aria-label={t(lang, 'cancel')}
@@ -4699,7 +4735,7 @@ export default function App() {
                 >
                   {/* Floating Paper Trading Buttons Pill (matches TradingView screenshots: Flatten | Buy | Qty | Sell) */}
                   {replayShowTradingBtns && (
-                    <div className="relative flex items-center gap-1.5 px-2.5 py-1.5 rounded-2xl bg-white/95 dark:bg-[#121722]/95 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#1E2638] shadow-xl backdrop-blur-md">
+                    <div className="relative flex items-center gap-1.5 px-2.5 py-1.5 rounded-2xl bg-white/95 dark:bg-[#121722]/95 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#1E2638] shadow-xl">
                       {(() => {
                         const openSymPos = paperPositions.filter((p) => p.symbol === activeSymbol);
                         const activeQty = Math.max(0.01, Number(replayTradeQty) || 1);
@@ -4784,7 +4820,7 @@ export default function App() {
                   )}
 
                   {/* Main Floating Replay Control Bar */}
-                  <div className="relative flex items-center gap-1 sm:gap-1.5 px-2.5 py-1.5 rounded-2xl bg-white/95 dark:bg-[#121722]/95 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-[#1E2638] shadow-2xl backdrop-blur-md text-xs w-max max-w-[95vw]">
+                  <div className="relative flex items-center gap-1 sm:gap-1.5 px-2.5 py-1.5 rounded-2xl bg-white/95 dark:bg-[#121722]/95 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-[#1E2638] shadow-2xl text-xs w-max max-w-[95vw]">
                     {/* Options Popover Menu (Select Bar / Date / First Available / Random / Show Trading Buttons) */}
                     {replayMenuOpen && (
                       <div className="absolute bottom-full start-0 mb-2 w-60 py-1.5 rounded-2xl bg-white dark:bg-[#121722] border border-slate-200 dark:border-[#1E2638] shadow-2xl z-30">
@@ -5082,7 +5118,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => void handleReturnToLive()}
-                  className="absolute bottom-3 md:bottom-7 left-1/2 -translate-x-1/2 z-20 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-white/95 dark:bg-[#121722]/95 border border-[#2962FF]/40 text-xs font-semibold text-[#2962FF] shadow-lg backdrop-blur-md hover:bg-[#2962FF] hover:text-white transition-colors cursor-pointer"
+                  className="absolute bottom-3 md:bottom-7 left-1/2 -translate-x-1/2 z-20 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-white/95 dark:bg-[#121722]/95 border border-[#2962FF]/40 text-xs font-semibold text-[#2962FF] shadow-lg hover:bg-[#2962FF] hover:text-white transition-colors cursor-pointer"
                 >
                   <History className="w-3.5 h-3.5" />
                   <span>{t(lang, 'backToLive')}</span>
@@ -5404,6 +5440,22 @@ export default function App() {
             />
           )}
 
+          {/* Mobile Bull vs Bear Quick Trade Bar (collapsible compact strip; hidden during fullscreen or drawing mode) */}
+          {!isChartFullscreen &&
+            activeTool === 'crosshair' &&
+            !stayInDrawing &&
+            !selectedDrawing && (
+              <BullBearQuickTradeBar
+                activeMeta={activeMeta}
+                activeQuote={activeQuote}
+                activeCandles={activeCandles}
+                quickSymbols={SYMBOLS_CATALOG}
+                onSelectSymbol={(sym) => updateActivePane((p) => ({ ...p, symbol: sym }))}
+                onPlaceOrder={handlePlacePaperOrder}
+                lang={lang}
+              />
+            )}
+
           {/* Mobile Bottom Chart Utility Bar OR Mobile Drawing Mode Action Bar */}
           {(() => {
             const isMobileDrawingBar =
@@ -5413,7 +5465,7 @@ export default function App() {
 
             if (isMobileDrawingBar) {
               return (
-                <div className="md:hidden relative shrink-0 h-12 border-t border-slate-200 dark:border-[#1E2638] bg-white dark:bg-[#0B0E14] px-3 flex items-center justify-between gap-2">
+                <div className="md:hidden relative shrink-0 h-12 border-t border-slate-200 dark:border-[#1B2845] bg-white dark:bg-[#060A13] px-3 flex items-center justify-between gap-2">
                   {/* Weak / Strong Magnet Popover */}
                   {magnetMenuOpen === 'mobile' && (
                     <div
@@ -5556,7 +5608,7 @@ export default function App() {
             }
 
             return (
-              <div className="md:hidden shrink-0 h-12 border-t border-slate-200 dark:border-[#1E2638] bg-white dark:bg-[#0B0E14] px-2 flex items-center justify-between gap-1.5">
+              <div className="md:hidden shrink-0 h-12 border-t border-slate-200 dark:border-[#1B2845] bg-white dark:bg-[#060A13] px-2 flex items-center justify-between gap-1.5">
                 {/* Dual Side-by-Side Peeking Drum Wheels: Symbols + Timeframes */}
                 <div className="flex items-center gap-0.5 shrink-0">
                   <MobileWheelPicker
@@ -5678,7 +5730,7 @@ export default function App() {
         </div>
       )}
 
-      {/* MOBILE FULL WATCHLIST VIEW */}
+      {/* MOBILE FULL WATCHLIST / M-5 HOME HUB VIEW */}
       {activeTab === 'watchlist' && (
         <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
           <WatchlistSidebar
@@ -5690,6 +5742,23 @@ export default function App() {
             onToggleFavorite={handleToggleFavorite}
             onSelectSymbol={openSymbolInChart}
             onOpenAlertModal={() => setAlertModalOpen(true)}
+            paperBalance={paperBalance}
+            paperPositions={paperPositions}
+            activeAlertsCount={alerts.filter((a) => a.active).length}
+            profile={accountProfile}
+            onOpenSearch={() => {
+              setSearchMode('symbol');
+              setSymbolInitialQuery('');
+              setSearchOpen(true);
+            }}
+            onOpenAlertsTab={() => setActiveTab('alerts')}
+            onOpenProfileOrAuth={() =>
+              accountProfile ? setActiveTab('profile') : setAuthModalOpen(true)
+            }
+            onOpenBrokersModal={() => setBrokersModalOpen(true)}
+            onOpenCalendar={() => setActiveTab('insights')}
+            onOpenNews={() => setActiveTab('insights')}
+            onOpenPaperTrading={() => setPaperPanelOpen(true)}
             lang={lang}
           />
         </div>
@@ -5807,33 +5876,45 @@ export default function App() {
       )}
 
       {activeTab === 'menu' && (
-        <div className="flex-1 overflow-y-auto bg-[#F8FAFC] dark:bg-[#0B0E14] p-4">
+        <div className="flex-1 overflow-y-auto bg-[#F8FAFC] dark:bg-[#060A13] p-4">
           <div className="max-w-2xl mx-auto space-y-4 pb-8">
-            {/* Top Bar matching Screenshot 1 (Bell for Alerts + Settings gear) */}
-            <div className="flex items-center justify-between pt-1">
-              <button
-                type="button"
-                onClick={() => setActiveTab('alerts')}
-                aria-label={t(lang, 'navAlerts')}
-                className="relative w-10 h-10 rounded-full hover:bg-slate-200/60 dark:hover:bg-[#1A2130] flex items-center justify-center text-slate-800 dark:text-slate-100 cursor-pointer"
-              >
-                <Bell className="w-5 h-5" />
-                {alerts.filter((a) => a.active).length > 0 && (
-                  <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#2962FF]" />
-                )}
-              </button>
+            {/* M-5 Top Header Bar (Brand Lockup + Alerts + Settings) */}
+            <div className="flex items-center justify-between gap-3 pt-1">
+              <M5HeaderLockup
+                lang={lang}
+                showSubtitle={false}
+                onClick={() => setActiveTab('watchlist')}
+              />
 
-              <button
-                type="button"
-                onClick={() => setMenuSettingsOpen((v) => !v)}
-                aria-label={t(lang, 'settingsAppearance')}
-                className="w-10 h-10 rounded-full hover:bg-slate-200/60 dark:hover:bg-[#1A2130] flex items-center justify-center text-slate-800 dark:text-slate-100 cursor-pointer"
-              >
-                <Settings className="w-5 h-5" />
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('alerts')}
+                  aria-label={t(lang, 'navAlerts')}
+                  className="relative min-w-[44px] min-h-[44px] rounded-full m5-surface flex items-center justify-center text-slate-800 dark:text-slate-100 hover:border-sky-400/50 transition-colors cursor-pointer"
+                >
+                  <Bell className="w-5 h-5" />
+                  {alerts.filter((a) => a.active).length > 0 && (
+                    <span className="absolute top-2.5 right-2.5 w-2 h-2 rounded-full bg-rose-500 ring-2 ring-white dark:ring-[#0B1120]" />
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setMenuSettingsOpen((v) => !v)}
+                  aria-label={t(lang, 'settingsAppearance')}
+                  className={`min-w-[44px] min-h-[44px] rounded-full m5-surface flex items-center justify-center transition-colors cursor-pointer ${
+                    menuSettingsOpen
+                      ? 'text-[#2962FF] dark:text-sky-400 border-sky-400/60'
+                      : 'text-slate-800 dark:text-slate-100 hover:border-sky-400/50'
+                  }`}
+                >
+                  <Settings className="w-5 h-5" />
+                </button>
+              </div>
             </div>
 
-            {/* Profile Card matching Screenshot 1 when signed in, or Sign In / Create Account when signed out */}
+            {/* M-5 Glowing Trader Profile Card */}
             {accountProfile ? (
               <div
                 onClick={() => setActiveTab('profile')}
@@ -5845,23 +5926,33 @@ export default function App() {
                     setActiveTab('profile');
                   }
                 }}
-                className="rounded-3xl bg-white dark:bg-[#121722] border border-slate-200/80 dark:border-[#1E2638] p-5 space-y-5 shadow-xs cursor-pointer hover:border-[#2962FF]/40 transition-colors"
+                className="relative overflow-hidden rounded-3xl m5-surface-blue p-5 space-y-5 cursor-pointer hover:border-sky-400/65 transition-all"
               >
-                <div className="flex items-center justify-between gap-3">
+                <img
+                  src={M5_DRAGON_WATERMARK_SRC}
+                  alt=""
+                  aria-hidden="true"
+                  referrerPolicy="no-referrer"
+                  className="pointer-events-none select-none absolute -top-2 end-0 w-40 h-28 object-cover opacity-20 dark:opacity-25 [mask-image:radial-gradient(ellipse_at_top_right,black_30%,transparent_80%)]"
+                />
+
+                <div className="relative flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3.5 min-w-0">
-                    <AccountAvatar profile={accountProfile} size="lg" />
-                    <div className="min-w-0 space-y-1">
+                    <div className="rounded-full p-0.5 bg-gradient-to-br from-sky-400 to-[#2962FF] shadow-md shrink-0">
+                      <AccountAvatar profile={accountProfile} size="lg" />
+                    </div>
+                    <div className="min-w-0 space-y-1.5">
                       <div className="text-lg font-extrabold text-slate-900 dark:text-white truncate">
                         {accountProfile.username
                           ? accountProfile.username
                           : accountProfile.displayName}
                       </div>
-                      <span className="inline-block px-2 py-0.5 rounded-md border border-dashed border-slate-400 dark:border-slate-600 text-[10px] font-bold text-slate-600 dark:text-slate-300 tracking-wider">
+                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-md border border-sky-400/40 bg-[#2962FF]/12 text-[10px] font-bold text-[#2962FF] dark:text-sky-300 tracking-wider">
                         {t(lang, 'planBadgeBasic')}
                       </span>
                     </div>
                   </div>
-                  <span className="text-slate-400">
+                  <span className="text-slate-400 dark:text-sky-400/70">
                     {lang === 'ar' ? (
                       <ChevronLeft className="w-5 h-5" />
                     ) : (
@@ -5870,29 +5961,29 @@ export default function App() {
                   </span>
                 </div>
 
-                <div className="grid grid-cols-3 text-center pt-1">
-                  <div>
+                <div className="relative grid grid-cols-3 gap-2.5 text-center">
+                  <div className="rounded-2xl bg-slate-50/90 dark:bg-[#060A13]/75 border border-slate-200/80 dark:border-sky-400/25 py-2.5 px-2">
                     <div className="text-lg font-extrabold text-slate-900 dark:text-white font-mono-tabular">
                       {publicAnalyses.filter((a) => a.authorId === accountProfile.uid).length +
                         privateAnalyses.length}
                     </div>
-                    <div className="text-xs text-slate-500 dark:text-slate-400">
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                       {t(lang, 'analysesCountLabel')}
                     </div>
                   </div>
-                  <div>
+                  <div className="rounded-2xl bg-slate-50/90 dark:bg-[#060A13]/75 border border-slate-200/80 dark:border-sky-400/25 py-2.5 px-2">
                     <div className="text-lg font-extrabold text-slate-900 dark:text-white font-mono-tabular">
                       {followersList.length}
                     </div>
-                    <div className="text-xs text-slate-500 dark:text-slate-400">
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                       {t(lang, 'followersLabel')}
                     </div>
                   </div>
-                  <div>
+                  <div className="rounded-2xl bg-slate-50/90 dark:bg-[#060A13]/75 border border-slate-200/80 dark:border-sky-400/25 py-2.5 px-2">
                     <div className="text-lg font-extrabold text-slate-900 dark:text-white font-mono-tabular">
                       {followingList.length}
                     </div>
-                    <div className="text-xs text-slate-500 dark:text-slate-400">
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                       {t(lang, 'followingLabel')}
                     </div>
                   </div>
@@ -5908,10 +5999,8 @@ export default function App() {
               />
             )}
 
-            <PWAInstallButton lang={lang} variant="card" />
-
             {myBanRecord && (
-              <div className="rounded-3xl bg-rose-500/10 border border-rose-500/35 p-4 flex items-start gap-3 text-rose-500">
+              <div className="rounded-3xl m5-surface-crimson p-4 flex items-start gap-3 text-rose-500">
                 <Ban className="w-5 h-5 shrink-0 mt-0.5" />
                 <div className="min-w-0 space-y-1">
                   <div className="text-sm font-extrabold">
@@ -5931,17 +6020,17 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setModerationPanelOpen(true)}
-                className="w-full rounded-3xl bg-gradient-to-r from-rose-500/12 via-amber-500/10 to-[#2962FF]/12 border border-rose-500/35 hover:border-rose-500/60 p-4 flex items-center justify-between gap-3 text-start transition-colors cursor-pointer"
+                className="w-full rounded-3xl m5-surface-crimson hover:border-rose-500/75 p-4 flex items-center justify-between gap-3 text-start transition-all cursor-pointer"
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-11 h-11 rounded-2xl bg-rose-500 text-white flex items-center justify-center shrink-0">
+                  <div className="w-11 h-11 rounded-2xl bg-rose-500/15 border border-rose-500/40 text-rose-500 flex items-center justify-center shrink-0">
                     <ShieldAlert className="w-5 h-5" />
                   </div>
                   <div className="min-w-0">
                     <div className="text-sm font-extrabold text-slate-900 dark:text-white truncate">
                       {t(lang, 'adminPanelTitle')}
                     </div>
-                    <div className="text-[11px] text-slate-600 dark:text-slate-300 truncate">
+                    <div className="text-[11px] font-mono-tabular text-slate-600 dark:text-slate-300 truncate">
                       {pendingReportsCount} {t(lang, 'adminPendingBadge')} · {adminBannedUsers.length}{' '}
                       {t(lang, 'adminBannedCountLabel')}
                     </div>
@@ -5955,15 +6044,19 @@ export default function App() {
               </button>
             )}
 
-            {/* 2-Column Quick Cards matching Screenshot 1 */}
+            <PWAInstallButton lang={lang} variant="card" />
+
+            {/* M-5 2x2 Quick Action Grid */}
             <div className="grid grid-cols-2 gap-3">
               <button
                 type="button"
                 onClick={() => setPublishAnalysisOpen(true)}
-                className="rounded-3xl bg-white dark:bg-[#121722] border border-slate-200/80 dark:border-[#1E2638] p-4 text-start space-y-3 hover:border-[#2962FF]/40 transition-colors cursor-pointer"
+                className="rounded-3xl m5-surface-blue p-4 text-start space-y-3 hover:border-sky-400/60 transition-all cursor-pointer"
               >
                 <div className="flex items-center justify-between text-slate-800 dark:text-slate-100">
-                  <Sparkles className="w-5 h-5 text-[#2962FF]" />
+                  <span className="w-9 h-9 rounded-xl bg-sky-500/12 border border-sky-400/25 flex items-center justify-center">
+                    <Sparkles className="w-4.5 h-4.5 text-[#2962FF] dark:text-sky-400" />
+                  </span>
                   {lang === 'ar' ? (
                     <ChevronLeft className="w-4 h-4 text-slate-400" />
                   ) : (
@@ -5971,10 +6064,10 @@ export default function App() {
                   )}
                 </div>
                 <div>
-                  <div className="text-sm font-bold text-slate-900 dark:text-white">
+                  <div className="text-sm font-extrabold text-slate-900 dark:text-white">
                     {t(lang, 'menuSubTitle')}
                   </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
                     {t(lang, 'menuSubSub')}
                   </div>
                 </div>
@@ -5983,10 +6076,12 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setActiveTab('alerts')}
-                className="rounded-3xl bg-white dark:bg-[#121722] border border-slate-200/80 dark:border-[#1E2638] p-4 text-start space-y-3 hover:border-[#2962FF]/40 transition-colors cursor-pointer"
+                className="rounded-3xl m5-surface p-4 text-start space-y-3 hover:border-[#089981]/50 transition-all cursor-pointer"
               >
                 <div className="flex items-center justify-between text-slate-800 dark:text-slate-100">
-                  <UserPlus className="w-5 h-5 text-[#089981]" />
+                  <span className="w-9 h-9 rounded-xl bg-[#089981]/12 border border-[#089981]/30 flex items-center justify-center">
+                    <BellPlus className="w-4.5 h-4.5 text-[#089981]" />
+                  </span>
                   {lang === 'ar' ? (
                     <ChevronLeft className="w-4 h-4 text-slate-400" />
                   ) : (
@@ -5994,129 +6089,195 @@ export default function App() {
                   )}
                 </div>
                 <div>
-                  <div className="text-sm font-bold text-slate-900 dark:text-white">
+                  <div className="text-sm font-extrabold text-slate-900 dark:text-white">
                     {t(lang, 'menuAlertsTitle')}
                   </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  <div className="text-[11px] font-mono-tabular text-slate-500 dark:text-slate-400 mt-0.5">
                     {alerts.filter((a) => a.active).length} {t(lang, 'activeAlerts')}
+                  </div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setBrokersModalOpen(true)}
+                className="rounded-3xl m5-surface-gold p-4 text-start space-y-3 hover:border-amber-400/70 transition-all cursor-pointer"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-400/35 flex items-center justify-center">
+                    <ShieldCheck className="w-4.5 h-4.5 text-amber-500 dark:text-amber-400" />
+                  </span>
+                  {lang === 'ar' ? (
+                    <ChevronLeft className="w-4 h-4 text-amber-500/70" />
+                  ) : (
+                    <ChevronRight className="w-4 h-4 text-amber-500/70" />
+                  )}
+                </div>
+                <div>
+                  <div className="text-sm font-extrabold text-slate-900 dark:text-amber-100">
+                    {t(lang, 'verifiedBrokersTitle')}
+                  </div>
+                  <div className="text-[11px] text-slate-600 dark:text-amber-200/75 mt-0.5 leading-snug">
+                    {t(lang, 'verifiedBrokersSub')}
+                  </div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('insights')}
+                className="rounded-3xl m5-surface-blue p-4 text-start space-y-3 hover:border-sky-400/60 transition-all cursor-pointer"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="w-9 h-9 rounded-xl bg-sky-500/15 border border-sky-400/30 flex items-center justify-center">
+                    <GraduationCap className="w-4.5 h-4.5 text-[#2962FF] dark:text-sky-400" />
+                  </span>
+                  {lang === 'ar' ? (
+                    <ChevronLeft className="w-4 h-4 text-sky-400/70" />
+                  ) : (
+                    <ChevronRight className="w-4 h-4 text-sky-400/70" />
+                  )}
+                </div>
+                <div>
+                  <div className="text-sm font-extrabold text-slate-900 dark:text-white">
+                    {t(lang, 'tradingAcademyTitle')}
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+                    {t(lang, 'tradingAcademySub')}
                   </div>
                 </div>
               </button>
             </div>
 
-            {/* WhatsApp Channel Banner Link */}
+            {/* M-5 WhatsApp Channel Banner Link */}
             <a
               href="https://chat.whatsapp.com/J14U88lZMuXBbRzOQiZrX6"
               target="_blank"
               rel="noopener noreferrer"
-              className="w-full rounded-3xl p-4 bg-gradient-to-r from-[#25D366]/18 via-emerald-500/15 to-teal-500/15 border border-[#25D366]/35 hover:border-[#25D366]/60 transition-colors flex items-center justify-between gap-4 text-start cursor-pointer"
+              className="w-full rounded-3xl p-4 m5-surface-emerald hover:border-[#25D366]/70 transition-all flex items-center justify-between gap-4 text-start cursor-pointer"
             >
-              <div className="space-y-1 min-w-0">
-                <div className="text-base font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-11 h-11 rounded-2xl bg-[#25D366]/15 border border-[#25D366]/40 flex items-center justify-center shrink-0">
                   <svg
                     viewBox="0 0 24 24"
-                    className="w-4 h-4 text-[#25D366] shrink-0"
+                    className="w-5 h-5 text-[#25D366]"
                     fill="currentColor"
                     aria-hidden="true"
                   >
                     <path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91C21.95 6.45 17.5 2 12.04 2zm5.78 14.08c-.24.68-1.42 1.3-1.95 1.38-.52.08-1.18.11-1.91-.12-.44-.14-1-.33-1.72-.64-3.03-1.31-5.01-4.36-5.16-4.56-.15-.2-1.23-1.64-1.23-3.13 0-1.49.78-2.22 1.06-2.52.28-.3.6-.38.8-.38.2 0 .4 0 .58.01.19.01.44-.07.69.53.24.6.83 2.04.9 2.19.07.15.12.33.02.53-.1.2-.15.33-.3.5-.15.18-.32.4-.45.54-.15.15-.3.32-.13.62.18.3.78 1.29 1.67 2.09 1.15 1.02 2.12 1.34 2.42 1.49.3.15.48.13.65-.07.18-.2.75-.87.95-1.17.2-.3.4-.25.67-.15.28.1 1.75.83 2.05.98.3.15.5.22.58.35.07.13.07.75-.17 1.43z" />
                   </svg>
-                  <span className="truncate">{t(lang, 'menuBoostBannerTitle')}</span>
                 </div>
-                <div dir="ltr" className="text-xs font-mono-tabular text-[#128C7E] dark:text-[#25D366] font-semibold truncate">
-                  {t(lang, 'menuBoostBannerSub')}
+                <div className="space-y-0.5 min-w-0">
+                  <div className="text-sm font-extrabold text-slate-900 dark:text-white truncate">
+                    {t(lang, 'menuBoostBannerTitle')}
+                  </div>
+                  <div dir="ltr" className="text-[11px] font-mono-tabular text-[#128C7E] dark:text-[#25D366] font-semibold truncate">
+                    {t(lang, 'menuBoostBannerSub')}
+                  </div>
                 </div>
               </div>
-              <div className="w-12 h-12 rounded-2xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-black text-base flex items-center justify-center shrink-0">
-                NT
-              </div>
+              <M5BrandMark size="md" />
             </a>
 
-            {/* Menu List Items matching Screenshot 1 + Theme & Language */}
-            <div className="rounded-3xl bg-white dark:bg-[#121722] border border-slate-200/80 dark:border-[#1E2638] divide-y divide-slate-200/70 dark:divide-[#1E2638]">
-              <div className="p-4 flex items-center justify-between">
+            {/* Theme, Language & Utility Settings Card */}
+            <div className="rounded-3xl m5-surface divide-y divide-slate-200/70 dark:divide-[#1B2845] overflow-hidden">
+              <div className="p-4 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
                   {isDark ? (
-                    <Moon className="w-5 h-5 text-slate-600 dark:text-slate-300" />
+                    <Moon className="w-5 h-5 text-sky-400" />
                   ) : (
-                    <Sun className="w-5 h-5 text-slate-600 dark:text-slate-300" />
+                    <Sun className="w-5 h-5 text-amber-500" />
                   )}
-                  <span className="text-sm font-semibold text-slate-900 dark:text-white">
+                  <span className="text-sm font-bold text-slate-900 dark:text-white">
                     {t(lang, 'themeLabel')}
                   </span>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setIsDark((v) => !v)}
-                  className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-[#0B0E14] border border-slate-200 dark:border-[#1E2638] text-xs font-semibold cursor-pointer"
-                >
-                  {isDark ? t(lang, 'darkMode') : t(lang, 'lightMode')}
-                </button>
+                <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-[#060A13] border border-slate-200 dark:border-[#1B2845] gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setIsDark(false)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                      !isDark
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-500 dark:text-slate-400'
+                    }`}
+                  >
+                    {t(lang, 'themeLightSub')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsDark(true)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                      isDark
+                        ? 'bg-[#2962FF] text-white shadow-xs'
+                        : 'text-slate-500 dark:text-slate-400'
+                    }`}
+                  >
+                    {t(lang, 'themeDarkSub')}
+                  </button>
+                </div>
               </div>
 
-              <div className="p-4 flex items-center justify-between">
+              <div className="p-4 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
-                  <Globe className="w-5 h-5 text-slate-600 dark:text-slate-300" />
-                  <span className="text-sm font-semibold text-slate-900 dark:text-white">
+                  <Globe className="w-5 h-5 text-slate-600 dark:text-sky-400" />
+                  <span className="text-sm font-bold text-slate-900 dark:text-white">
                     {t(lang, 'languageLabel')}
                   </span>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setLang((v) => (v === 'ar' ? 'en' : 'ar'))}
-                  className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-[#0B0E14] border border-slate-200 dark:border-[#1E2638] text-xs font-semibold cursor-pointer"
-                >
-                  {lang === 'ar' ? 'العربية' : 'English'}
-                </button>
-              </div>
-
-              {menuSettingsOpen && (
-                <div className="p-4 flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <Star className="w-5 h-5 text-slate-600 dark:text-slate-300" />
-                    <span className="text-sm font-semibold text-slate-900 dark:text-white">
-                      {t(lang, 'paperTrading')}
-                    </span>
-                  </div>
+                <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-[#060A13] border border-slate-200 dark:border-[#1B2845] gap-1">
                   <button
                     type="button"
-                    onClick={() => {
-                      setActiveTab('charts');
-                      setPaperPanelOpen(true);
-                    }}
-                    className="px-3 py-1.5 rounded-xl bg-[#2962FF] text-white text-xs font-semibold cursor-pointer"
+                    onClick={() => setLang('ar')}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                      lang === 'ar'
+                        ? 'bg-[#2962FF] text-white shadow-xs'
+                        : 'text-slate-500 dark:text-slate-400'
+                    }`}
                   >
-                    {t(lang, 'startTrading')}
+                    العربية
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLang('en')}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                      lang === 'en'
+                        ? 'bg-[#2962FF] text-white shadow-xs'
+                        : 'text-slate-500 dark:text-slate-400'
+                    }`}
+                  >
+                    English
                   </button>
                 </div>
-              )}
+              </div>
 
-              <button
-                type="button"
-                onClick={() => setActiveTab('insights')}
-                className="w-full p-4 flex items-center justify-between text-start hover:bg-slate-50 dark:hover:bg-[#172030] transition-colors cursor-pointer"
-              >
+              <div className="p-4 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
-                  <HelpCircle className="w-5 h-5 text-slate-600 dark:text-slate-300" />
-                  <span className="text-sm font-semibold text-slate-900 dark:text-white">
-                    {t(lang, 'navInsights')}
+                  <Star className="w-5 h-5 text-amber-500" />
+                  <span className="text-sm font-bold text-slate-900 dark:text-white">
+                    {t(lang, 'paperTrading')}
                   </span>
                 </div>
-                {lang === 'ar' ? (
-                  <ChevronLeft className="w-4 h-4 text-slate-400" />
-                ) : (
-                  <ChevronRight className="w-4 h-4 text-slate-400" />
-                )}
-              </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('charts');
+                    setPaperPanelOpen(true);
+                  }}
+                  className="px-3.5 py-1.5 rounded-xl bg-[#2962FF] hover:bg-[#1E53E5] text-white text-xs font-bold cursor-pointer"
+                >
+                  {t(lang, 'startTrading')}
+                </button>
+              </div>
 
               <button
                 type="button"
                 onClick={() => setSymbolInfoOpen(true)}
-                className="w-full p-4 flex items-center justify-between text-start hover:bg-slate-50 dark:hover:bg-[#172030] transition-colors cursor-pointer"
+                className="w-full p-4 flex items-center justify-between text-start hover:bg-slate-50 dark:hover:bg-[#111A30] transition-colors cursor-pointer"
               >
                 <div className="flex items-center gap-3">
                   <Info className="w-5 h-5 text-slate-600 dark:text-slate-300" />
-                  <span className="text-sm font-semibold text-slate-900 dark:text-white">
+                  <span className="text-sm font-bold text-slate-900 dark:text-white">
                     {t(lang, 'menuAbout')}
                   </span>
                 </div>
@@ -6134,7 +6295,7 @@ export default function App() {
                 onClick={() => {
                   void handleSignOutUnified();
                 }}
-                className="w-full p-4 rounded-3xl bg-white dark:bg-[#121722] border border-slate-200/80 dark:border-[#1E2638] flex items-center gap-3 text-rose-500 font-bold text-sm hover:bg-rose-500/5 transition-colors cursor-pointer"
+                className="w-full p-4 rounded-3xl m5-surface-crimson flex items-center gap-3 text-rose-500 font-bold text-sm hover:bg-rose-500/10 transition-colors cursor-pointer"
               >
                 <LogOut className="w-5 h-5" />
                 <span>{t(lang, 'signOutLabel')}</span>
@@ -6144,11 +6305,11 @@ export default function App() {
         </div>
       )}
 
-      {/* MOBILE BOTTOM NAVIGATION BAR (hidden during chart fullscreen mode) */}
+      {/* M-5 MOBILE BOTTOM NAVIGATION BAR (hidden during chart fullscreen mode) */}
       {!(isChartFullscreen && activeTab === 'charts') && (
         <nav
           aria-label="Mobile Navigation"
-          className="md:hidden shrink-0 h-14 border-t border-slate-200 dark:border-[#1E2638] bg-white dark:bg-[#0B0E14] grid grid-cols-5 items-center"
+          className="md:hidden shrink-0 h-14 border-t border-slate-200 dark:border-[#1B2845] bg-white/95 dark:bg-[#060A13]/95 backdrop-blur-md grid grid-cols-5 items-center"
         >
           {[
             { id: 'watchlist' as WorkspaceTab, label: t(lang, 'navWatchlist'), icon: <Bookmark className="w-5 h-5" /> },
@@ -6164,12 +6325,15 @@ export default function App() {
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`h-full flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors cursor-pointer ${
+                className={`relative h-full flex flex-col items-center justify-center gap-0.5 text-[10px] transition-colors cursor-pointer ${
                   isActive
-                    ? 'text-[#2962FF] font-semibold'
-                    : 'text-slate-500 dark:text-slate-400'
+                    ? 'text-[#2962FF] dark:text-sky-400 font-bold'
+                    : 'text-slate-500 dark:text-slate-400 font-medium'
                 }`}
               >
+                {isActive && (
+                  <span className="absolute top-0 inset-x-4 h-0.5 rounded-full bg-gradient-to-r from-[#2962FF] to-sky-400" />
+                )}
                 {tab.icon}
                 <span className="truncate max-w-full px-1">{tab.label}</span>
               </button>
@@ -6960,6 +7124,19 @@ export default function App() {
           lang={lang}
         />
       )}
+
+      <VerifiedBrokersModal
+        isOpen={brokersModalOpen}
+        onClose={() => setBrokersModalOpen(false)}
+        symbols={SYMBOLS_CATALOG}
+        quotes={quotes}
+        onOpenChart={openSymbolInChart}
+        onOpenPaperTrading={() => {
+          setActiveTab('charts');
+          setPaperPanelOpen(true);
+        }}
+        lang={lang}
+      />
 
       <OfflineIndicator lang={lang} />
     </div>

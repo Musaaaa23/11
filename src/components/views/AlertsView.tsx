@@ -133,7 +133,7 @@ export const AlertsView: React.FC<AlertsViewProps> = ({
   };
 
   return (
-    <div className="flex-1 overflow-y-auto bg-white dark:bg-[#0B0E14]">
+    <div className="flex-1 overflow-y-auto bg-[#F8FAFC] dark:bg-[#060A13]">
       <div className="max-w-[1040px] mx-auto px-4 lg:px-8 py-6 space-y-6">
         <div className="flex items-center justify-between gap-4">
           <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">
@@ -150,7 +150,7 @@ export const AlertsView: React.FC<AlertsViewProps> = ({
         </div>
 
         {alerts.length === 0 ? (
-          <div className="border border-slate-200 dark:border-[#1E2638] rounded-xl bg-slate-50/50 dark:bg-[#121722] py-16 px-6 text-center space-y-3">
+          <div className="m5-surface rounded-2xl py-16 px-6 text-center space-y-3">
             <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
               {t(lang, 'noAlertsTitle')}
             </h2>
@@ -170,8 +170,8 @@ export const AlertsView: React.FC<AlertsViewProps> = ({
           </div>
         ) : (
           <div className="space-y-6">
-            <div className="border border-slate-200 dark:border-[#1E2638] rounded-xl bg-white dark:bg-[#121722] overflow-hidden">
-              <div className="px-5 py-3 border-b border-slate-200 dark:border-[#1E2638] bg-slate-50 dark:bg-[#0F141E] text-xs font-semibold text-slate-700 dark:text-slate-200">
+            <div className="m5-surface rounded-2xl overflow-hidden">
+              <div className="px-5 py-3 border-b border-slate-200 dark:border-[#1B2845] bg-slate-50 dark:bg-[#070C17] text-xs font-semibold text-slate-700 dark:text-slate-200">
                 {t(lang, 'activeAlerts')} ({activeList.length})
               </div>
               {activeList.length === 0 ? (

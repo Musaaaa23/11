@@ -256,9 +256,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({
   }
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 bg-[#F8FAFC] dark:bg-[#0B0E14] overflow-hidden">
+    <div className="flex-1 flex flex-col min-h-0 bg-[#F8FAFC] dark:bg-[#060A13] overflow-hidden">
       {/* Sticky Top Header */}
-      <div className="shrink-0 bg-white dark:bg-[#0B0E14] border-b border-slate-200/80 dark:border-[#1E2638] px-4 pt-3 pb-2.5 space-y-3">
+      <div className="shrink-0 bg-white dark:bg-[#060A13] border-b border-slate-200/80 dark:border-[#1B2845] px-4 pt-3 pb-2.5 space-y-3">
         <div className="flex items-center justify-between gap-3">
           <h1 className="text-xl font-extrabold text-slate-900 dark:text-white tracking-tight">
             {t(lang, 'communityTitle')}

@@ -882,6 +882,18 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                         lang={lang}
                       />
                     </div>
+
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5">
+                        <CheckboxBox
+                          checked={draft.showDragonBackdrop ?? true}
+                          onChange={(v) => updateDraft('showDragonBackdrop', v)}
+                        />
+                        <span className="text-sm font-medium text-slate-800 dark:text-slate-100">
+                          {t(lang, 'dragonBackdropLabel')}
+                        </span>
+                      </div>
+                    </div>
                   </div>
 
                   <div className="border-t border-slate-100 dark:border-[#1E2638] pt-5 space-y-4">

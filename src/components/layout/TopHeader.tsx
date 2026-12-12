@@ -3,6 +3,7 @@ import { Search } from 'lucide-react';
 import type { Language, WorkspaceTab } from '../../types/market';
 import { t } from '../../i18n/translations';
 import { PWAInstallButton } from '../pwa/PWAInstallButton';
+import { M5BrandMark } from '../common/M5BrandMark';
 
 interface TopHeaderProps {
   activeTab: WorkspaceTab;
@@ -26,15 +27,16 @@ export const TopHeader: React.FC<TopHeaderProps> = React.memo(({
   ];
 
   return (
-    <header className="hidden md:flex h-11 xl:h-12 shrink-0 border-b border-slate-200 dark:border-[#1E2638] bg-white dark:bg-[#0B0E14] px-3 md:px-4 xl:px-6 items-center justify-between gap-3 md:gap-4 xl:gap-8">
-      {/* Zone 1: Single text element wordmark */}
+    <header className="hidden md:flex h-11 xl:h-12 shrink-0 border-b border-slate-200 dark:border-[#1B2845] bg-white dark:bg-[#060A13] px-3 md:px-4 xl:px-6 items-center justify-between gap-3 md:gap-4 xl:gap-8">
+      {/* Zone 1: Single-line Brand Lockup */}
       <button
         type="button"
         onClick={() => onSelectTab('charts')}
-        className="text-base md:text-lg xl:text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2962FF] rounded"
+        className="inline-flex items-center gap-2 text-base md:text-lg xl:text-xl font-extrabold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2962FF] rounded-lg"
         style={{ fontFamily: '"Plus Jakarta Sans", sans-serif' }}
       >
-        NexTick
+        <M5BrandMark size="xs" />
+        <span>M-5</span>
       </button>
 
       {/* Zone 2: Concise single-line navigation links */}
@@ -53,19 +55,19 @@ export const TopHeader: React.FC<TopHeaderProps> = React.memo(({
               }`}
             >
               {item.label}
-              {isActive && <span className="absolute inset-x-0 bottom-0 h-0.5 bg-[#2962FF]" />}
+              {isActive && <span className="absolute inset-x-0 bottom-0 h-0.5 bg-[#2962FF] shadow-[0_0_8px_#2962FF]" />}
             </button>
           );
         })}
       </nav>
 
-      {/* Zone 3: Install CTA + Search CTA with laptop shortcut badge */}
+      {/* Zone 3: Install CTA + Search CTA */}
       <div className="flex items-center gap-2 shrink-0">
         <PWAInstallButton lang={lang} variant="header" />
         <button
           type="button"
           onClick={onOpenSearch}
-          className="inline-flex items-center gap-2 px-3 xl:px-4 py-1.5 xl:py-2 text-xs font-semibold text-white bg-[#2962FF] hover:bg-[#1E53E5] rounded-lg whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2962FF] focus-visible:ring-offset-2 dark:focus-visible:ring-offset-[#0B0E14]"
+          className="inline-flex items-center gap-2 px-3 xl:px-4 py-1.5 xl:py-2 text-xs font-semibold text-white bg-[#2962FF] hover:bg-[#1E53E5] rounded-lg whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2962FF] focus-visible:ring-offset-2 dark:focus-visible:ring-offset-[#060A13]"
         >
           <Search className="w-3.5 h-3.5 shrink-0" />
           <span>{t(lang, 'searchSymbols')}</span>

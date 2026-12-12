@@ -21,12 +21,12 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/',
-          name: 'NexTick',
-          short_name: 'NexTick',
+          name: 'M-5',
+          short_name: 'M-5',
           description:
-            'NexTick — Interactive financial charting, technical indicators, drawing tools, and multi-asset market screener.',
-          theme_color: '#0B0E14',
-          background_color: '#0B0E14',
+            'M-5 Trading — Precision financial charting, technical indicators, drawing tools, and multi-asset market intelligence.',
+          theme_color: '#060A13',
+          background_color: '#060A13',
           display: 'standalone',
           start_url: '/',
           scope: '/',
