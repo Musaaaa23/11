@@ -1,0 +1,1272 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Global Hardened Helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidUsernameId(username) {
+      return username is string && username.size() >= 3 && username.size() <= 32 && username.matches('^[a-z0-9_]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isPlatformAdmin() {
+      return isVerified() && request.auth.token.email == 'maslam332211332211@gmail.com';
+    }
+
+    function isNotBanned() {
+      return !exists(/databases/$(database)/documents/banned_users/$(request.auth.uid));
+    }
+
+    function isGroupMember(groupId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/groups/$(groupId)/members/$(request.auth.uid));
+    }
+
+    function isGroupOwner(groupId) {
+      return isSignedIn()
+        && get(/databases/$(database)/documents/groups/$(groupId)).data.ownerId == request.auth.uid;
+    }
+
+    // Validation Blueprint: UserProfile (no PII, HTTPS-only photoURL)
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'username', 'telegramUsername',
+          'avatarPreset', 'photoURL', 'bio', 'joinedAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 60
+        && (!('username' in data) || (
+          data.username is string
+          && data.username.size() <= 32
+          && data.username.matches('^$|^[a-z0-9_]{3,32}$')
+        ))
+        && (!('telegramUsername' in data) || (
+          data.telegramUsername is string
+          && data.telegramUsername.size() <= 32
+          && data.telegramUsername.matches('^$|^[a-zA-Z0-9_]{3,32}$')
+        ))
+        && (!('avatarPreset' in data) || (
+          data.avatarPreset is string
+          && data.avatarPreset.size() <= 32
+          && data.avatarPreset.matches('^$|^[a-zA-Z0-9_\\-]{1,32}$')
+        ))
+        && (!('photoURL' in data) || (
+          data.photoURL is string
+          && data.photoURL.size() <= 500
+          && data.photoURL.matches('^$|^https://.*')
+        ))
+        && (!('bio' in data) || (data.bio is string && data.bio.size() <= 240))
+        && (!('joinedAt' in data) || (data.joinedAt is string && data.joinedAt.size() <= 40))
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: UsernameClaim
+    function isValidUsernameClaim(data, username) {
+      return data.keys().hasAll(['username', 'ownerId', 'updatedAt'])
+        && data.keys().hasOnly(['username', 'ownerId', 'updatedAt'])
+        && isValidUsernameId(data.username)
+        && data.username == username
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: PublicAnalysis
+    function isValidPublicAnalysis(data, analysisId) {
+      return data.keys().hasAll([
+          'id', 'authorId', 'authorName', 'authorUsername', 'authorPhotoURL', 'authorAvatarPreset',
+          'symbol', 'timeframe', 'direction', 'title', 'body', 'visibility', 'isEditorsPick',
+          'chartBars', 'boostsCount', 'commentsCount', 'lastCommentId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'authorId', 'authorName', 'authorUsername', 'authorPhotoURL', 'authorAvatarPreset',
+          'symbol', 'timeframe', 'direction', 'title', 'body', 'visibility', 'isEditorsPick',
+          'chartBars', 'boostsCount', 'commentsCount', 'lastCommentId', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id) && data.id == analysisId
+        && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 60
+        && data.authorUsername is string && data.authorUsername.size() <= 32 && data.authorUsername.matches('^$|^[a-z0-9_]{3,32}$')
+        && data.authorPhotoURL is string && data.authorPhotoURL.size() <= 500 && data.authorPhotoURL.matches('^$|^https://.*')
+        && data.authorAvatarPreset is string && data.authorAvatarPreset.size() <= 32
+        && data.symbol is string && data.symbol.size() >= 1 && data.symbol.size() <= 24
+        && data.timeframe is string && data.timeframe.size() >= 1 && data.timeframe.size() <= 8
+        && data.direction in ['long', 'short', 'edu']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.body is string && data.body.size() <= 2000
+        && data.visibility == 'public'
+        && data.isEditorsPick is bool
+        && data.chartBars is list && data.chartBars.size() >= 4 && data.chartBars.size() <= 240
+        && data.chartBars[0] is number
+        && data.boostsCount is int && data.boostsCount >= 0
+        && data.commentsCount is int && data.commentsCount >= 0
+        && data.lastCommentId is string && data.lastCommentId.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: PrivateAnalysis
+    function isValidPrivateAnalysis(data, userId, analysisId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'symbol', 'timeframe', 'direction',
+          'title', 'body', 'visibility', 'chartBars', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'symbol', 'timeframe', 'direction',
+          'title', 'body', 'visibility', 'chartBars', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id) && data.id == analysisId
+        && isValidId(data.ownerId) && data.ownerId == userId && data.ownerId == request.auth.uid
+        && data.symbol is string && data.symbol.size() >= 1 && data.symbol.size() <= 24
+        && data.timeframe is string && data.timeframe.size() >= 1 && data.timeframe.size() <= 8
+        && data.direction in ['long', 'short', 'edu']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.body is string && data.body.size() <= 2000
+        && data.visibility == 'private'
+        && data.chartBars is list && data.chartBars.size() >= 4 && data.chartBars.size() <= 240
+        && data.chartBars[0] is number
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: AnalysisBoost
+    function isValidAnalysisBoost(data, analysisId, userId) {
+      return data.keys().hasAll(['userId', 'analysisId', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'analysisId', 'createdAt'])
+        && isValidId(data.userId) && data.userId == userId && data.userId == request.auth.uid
+        && isValidId(data.analysisId) && data.analysisId == analysisId
+        && data.createdAt is timestamp;
+    }
+
+    // Validation Blueprint: AnalysisComment
+    function isValidAnalysisComment(data, analysisId, commentId) {
+      return data.keys().hasAll([
+          'id', 'analysisId', 'authorId', 'authorName', 'authorUsername',
+          'authorPhotoURL', 'authorAvatarPreset', 'text', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'analysisId', 'authorId', 'authorName', 'authorUsername',
+          'authorPhotoURL', 'authorAvatarPreset', 'text', 'createdAt'
+        ])
+        && isValidId(data.id) && data.id == commentId
+        && isValidId(data.analysisId) && data.analysisId == analysisId
+        && isValidId(data.authorId) && data.authorId == request.auth.uid
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 60
+        && data.authorUsername is string && data.authorUsername.size() <= 32 && data.authorUsername.matches('^$|^[a-z0-9_]{3,32}$')
+        && data.authorPhotoURL is string && data.authorPhotoURL.size() <= 500 && data.authorPhotoURL.matches('^$|^https://.*')
+        && data.authorAvatarPreset is string && data.authorAvatarPreset.size() <= 32
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 500
+        && data.createdAt is timestamp;
+    }
+
+    // Validation Blueprint: FollowRelation
+    function isValidFollowRelation(data, followerId, targetId) {
+      return data.keys().hasAll(['followerId', 'targetId', 'targetName', 'targetUsername', 'createdAt'])
+        && data.keys().hasOnly(['followerId', 'targetId', 'targetName', 'targetUsername', 'createdAt'])
+        && isValidId(data.followerId) && data.followerId == followerId
+        && isValidId(data.targetId) && data.targetId == targetId
+        && followerId != targetId
+        && data.targetName is string && data.targetName.size() >= 1 && data.targetName.size() <= 60
+        && data.targetUsername is string && data.targetUsername.size() <= 32
+        && data.createdAt is timestamp;
+    }
+
+    // Validation Blueprint: TradingGroup
+    function isValidTradingGroup(data, groupId) {
+      return data.keys().hasAll([
+          'id', 'name', 'description', 'category', 'emblem', 'accentColor', 'joinPolicy',
+          'ownerId', 'ownerName', 'ownerUsername', 'ownerPhotoURL', 'pinnedNote',
+          'membersCount', 'analysesCount', 'messagesCount',
+          'lastMemberId', 'lastMessageId', 'lastAnalysisId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'name', 'description', 'category', 'emblem', 'accentColor', 'joinPolicy',
+          'ownerId', 'ownerName', 'ownerUsername', 'ownerPhotoURL', 'pinnedNote',
+          'membersCount', 'analysesCount', 'messagesCount',
+          'lastMemberId', 'lastMessageId', 'lastAnalysisId', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id) && data.id == groupId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.description is string && data.description.size() <= 500
+        && data.category in ['smc', 'scalping', 'swing', 'crypto', 'gold_fx', 'education']
+        && data.emblem is string && data.emblem.size() >= 1 && data.emblem.size() <= 32
+        && data.accentColor is string && data.accentColor.size() >= 1 && data.accentColor.size() <= 24
+        && data.joinPolicy in ['approval_required', 'open']
+        && isValidId(data.ownerId)
+        && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 60
+        && data.ownerUsername is string && data.ownerUsername.size() <= 32 && data.ownerUsername.matches('^$|^[a-z0-9_]{3,32}$')
+        && data.ownerPhotoURL is string && data.ownerPhotoURL.size() <= 500 && data.ownerPhotoURL.matches('^$|^https://.*')
+        && data.pinnedNote is string && data.pinnedNote.size() <= 400
+        && data.membersCount is int && data.membersCount >= 1
+        && data.analysesCount is int && data.analysesCount >= 0
+        && data.messagesCount is int && data.messagesCount >= 0
+        && data.lastMemberId is string && data.lastMemberId.size() <= 128
+        && data.lastMessageId is string && data.lastMessageId.size() <= 128
+        && data.lastAnalysisId is string && data.lastAnalysisId.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: GroupMember
+    function isValidGroupMember(data, groupId, memberId) {
+      return data.keys().hasAll([
+          'groupId', 'userId', 'displayName', 'username', 'photoURL', 'avatarPreset', 'role', 'joinedAt'
+        ])
+        && data.keys().hasOnly([
+          'groupId', 'userId', 'displayName', 'username', 'photoURL', 'avatarPreset', 'role', 'joinedAt'
+        ])
+        && isValidId(data.groupId) && data.groupId == groupId
+        && isValidId(data.userId) && data.userId == memberId
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60
+        && data.username is string && data.username.size() <= 32 && data.username.matches('^$|^[a-z0-9_]{3,32}$')
+        && data.photoURL is string && data.photoURL.size() <= 500 && data.photoURL.matches('^$|^https://.*')
+        && data.avatarPreset is string && data.avatarPreset.size() <= 32
+        && data.role in ['admin', 'member']
+        && data.joinedAt is timestamp;
+    }
+
+    // Validation Blueprint: GroupJoinRequest
+    function isValidGroupJoinRequest(data, groupId, userId) {
+      return data.keys().hasAll([
+          'groupId', 'userId', 'displayName', 'username', 'photoURL', 'avatarPreset', 'note', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'groupId', 'userId', 'displayName', 'username', 'photoURL', 'avatarPreset', 'note', 'createdAt'
+        ])
+        && isValidId(data.groupId) && data.groupId == groupId
+        && isValidId(data.userId) && data.userId == userId && data.userId == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60
+        && data.username is string && data.username.size() <= 32 && data.username.matches('^$|^[a-z0-9_]{3,32}$')
+        && data.photoURL is string && data.photoURL.size() <= 500 && data.photoURL.matches('^$|^https://.*')
+        && data.avatarPreset is string && data.avatarPreset.size() <= 32
+        && data.note is string && data.note.size() <= 240
+        && data.createdAt is timestamp;
+    }
+
+    // Validation Blueprint: JoinedGroupMembership
+    function isValidJoinedGroupMembership(data, userId, groupId) {
+      return data.keys().hasAll(['groupId', 'userId', 'groupName', 'role', 'joinedAt'])
+        && data.keys().hasOnly(['groupId', 'userId', 'groupName', 'role', 'joinedAt'])
+        && isValidId(data.groupId) && data.groupId == groupId
+        && isValidId(data.userId) && data.userId == userId
+        && data.groupName is string && data.groupName.size() >= 1 && data.groupName.size() <= 80
+        && data.role in ['admin', 'member']
+        && data.joinedAt is timestamp;
+    }
+
+    // Validation Blueprint: GroupMessage
+    function isValidGroupMessage(data, groupId, messageId) {
+      return data.keys().hasAll([
+          'id', 'groupId', 'authorId', 'authorName', 'authorUsername', 'authorPhotoURL',
+          'authorAvatarPreset', 'authorRole', 'text', 'attachedSymbol', 'attachedTimeframe',
+          'attachedDirection', 'isPinned', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'groupId', 'authorId', 'authorName', 'authorUsername', 'authorPhotoURL',
+          'authorAvatarPreset', 'authorRole', 'text', 'attachedSymbol', 'attachedTimeframe',
+          'attachedDirection', 'isPinned', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id) && data.id == messageId
+        && isValidId(data.groupId) && data.groupId == groupId
+        && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 60
+        && data.authorUsername is string && data.authorUsername.size() <= 32 && data.authorUsername.matches('^$|^[a-z0-9_]{3,32}$')
+        && data.authorPhotoURL is string && data.authorPhotoURL.size() <= 500 && data.authorPhotoURL.matches('^$|^https://.*')
+        && data.authorAvatarPreset is string && data.authorAvatarPreset.size() <= 32
+        && data.authorRole in ['admin', 'member']
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 1000
+        && data.attachedSymbol is string && data.attachedSymbol.size() <= 24
+        && data.attachedTimeframe is string && data.attachedTimeframe.size() <= 8
+        && data.attachedDirection in ['', 'long', 'short', 'edu']
+        && data.isPinned is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: GroupAnalysis
+    function isValidGroupAnalysis(data, groupId, analysisId) {
+      return data.keys().hasAll([
+          'id', 'groupId', 'authorId', 'authorName', 'authorUsername', 'authorPhotoURL',
+          'authorAvatarPreset', 'symbol', 'timeframe', 'direction', 'title', 'body',
+          'entryPrice', 'stopLoss', 'takeProfit', 'chartBars',
+          'mentorApproved', 'mentorFeedback', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'groupId', 'authorId', 'authorName', 'authorUsername', 'authorPhotoURL',
+          'authorAvatarPreset', 'symbol', 'timeframe', 'direction', 'title', 'body',
+          'entryPrice', 'stopLoss', 'takeProfit', 'chartBars',
+          'mentorApproved', 'mentorFeedback', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id) && data.id == analysisId
+        && isValidId(data.groupId) && data.groupId == groupId
+        && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 60
+        && data.authorUsername is string && data.authorUsername.size() <= 32 && data.authorUsername.matches('^$|^[a-z0-9_]{3,32}$')
+        && data.authorPhotoURL is string && data.authorPhotoURL.size() <= 500 && data.authorPhotoURL.matches('^$|^https://.*')
+        && data.authorAvatarPreset is string && data.authorAvatarPreset.size() <= 32
+        && data.symbol is string && data.symbol.size() >= 1 && data.symbol.size() <= 24
+        && data.timeframe is string && data.timeframe.size() >= 1 && data.timeframe.size() <= 8
+        && data.direction in ['long', 'short', 'edu']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.body is string && data.body.size() <= 2000
+        && data.entryPrice is string && data.entryPrice.size() <= 32
+        && data.stopLoss is string && data.stopLoss.size() <= 32
+        && data.takeProfit is string && data.takeProfit.size() <= 32
+        && data.chartBars is list && data.chartBars.size() >= 4 && data.chartBars.size() <= 240
+        && data.chartBars[0] is number
+        && data.mentorApproved is bool
+        && data.mentorFeedback is string && data.mentorFeedback.size() <= 400
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: GroupSkillDrill
+    function isValidGroupSkillDrill(data, groupId, drillId) {
+      return data.keys().hasAll([
+          'id', 'groupId', 'authorId', 'symbol', 'timeframe', 'chartBars',
+          'question', 'options', 'correctIndex', 'explanation',
+          'votesCount', 'lastVoterId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'groupId', 'authorId', 'symbol', 'timeframe', 'chartBars',
+          'question', 'options', 'correctIndex', 'explanation',
+          'votesCount', 'lastVoterId', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id) && data.id == drillId
+        && isValidId(data.groupId) && data.groupId == groupId
+        && isValidId(data.authorId)
+        && data.symbol is string && data.symbol.size() >= 1 && data.symbol.size() <= 24
+        && data.timeframe is string && data.timeframe.size() >= 1 && data.timeframe.size() <= 8
+        && data.chartBars is list && data.chartBars.size() >= 4 && data.chartBars.size() <= 240
+        && data.chartBars[0] is number
+        && data.question is string && data.question.size() >= 1 && data.question.size() <= 240
+        && data.options is list && data.options.size() >= 2 && data.options.size() <= 4
+        && data.options[0] is string && data.options[0].size() >= 1 && data.options[0].size() <= 140
+        && data.options[1] is string && data.options[1].size() >= 1 && data.options[1].size() <= 140
+        && data.correctIndex is int && data.correctIndex >= 0 && data.correctIndex < data.options.size()
+        && data.explanation is string && data.explanation.size() <= 600
+        && data.votesCount is int && data.votesCount >= 0
+        && data.lastVoterId is string && data.lastVoterId.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: GroupDrillVote
+    function isValidGroupDrillVote(data, drillId, userId) {
+      return data.keys().hasAll(['userId', 'drillId', 'selectedIndex', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'drillId', 'selectedIndex', 'createdAt'])
+        && isValidId(data.userId) && data.userId == userId && data.userId == request.auth.uid
+        && isValidId(data.drillId) && data.drillId == drillId
+        && data.selectedIndex is int && data.selectedIndex >= 0 && data.selectedIndex <= 3
+        && data.createdAt is timestamp;
+    }
+
+    // Validation Blueprint: PrivateScript
+    function isValidPrivateScript(data, userId, scriptId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'name', 'description', 'code',
+          'overlay', 'enabled', 'visibility', 'scriptCategory',
+          'publishedId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'name', 'description', 'code',
+          'overlay', 'enabled', 'visibility', 'scriptCategory',
+          'publishedId', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == scriptId
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.description is string && data.description.size() <= 400
+        && data.code is string && data.code.size() >= 1 && data.code.size() <= 20000
+        && data.overlay is bool
+        && data.enabled is bool
+        && data.visibility in ['private', 'public_protected', 'public_open']
+        && data.scriptCategory in ['trend', 'momentum', 'volatility', 'volume', 'strategy']
+        && data.publishedId is string && data.publishedId.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: CommunityIndicator
+    function isValidCommunityIndicator(data, scriptId) {
+      return data.keys().hasAll([
+          'id', 'authorId', 'authorName', 'name', 'description',
+          'visibility', 'scriptCategory', 'overlay', 'code', 'protectedOps',
+          'likesCount', 'usesCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'authorId', 'authorName', 'name', 'description',
+          'visibility', 'scriptCategory', 'overlay', 'code', 'protectedOps',
+          'likesCount', 'usesCount', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == scriptId
+        && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 60
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.description is string && data.description.size() <= 400
+        && data.visibility in ['public_open', 'public_protected']
+        && data.scriptCategory in ['trend', 'momentum', 'volatility', 'volume', 'strategy']
+        && data.overlay is bool
+        && data.code is string && data.code.size() <= 20000
+        && data.protectedOps is list && data.protectedOps.size() <= 250
+        && (data.protectedOps.size() == 0 || (data.protectedOps[0] is string && data.protectedOps[0].size() <= 500))
+        && (
+          (data.visibility == 'public_open' && data.code.size() >= 1 && data.protectedOps.size() == 0)
+          || (data.visibility == 'public_protected' && data.code.size() == 0 && data.protectedOps.size() >= 1)
+        )
+        && data.likesCount is int && data.likesCount >= 0
+        && data.usesCount is int && data.usesCount >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: IndicatorLike
+    function isValidIndicatorLike(data, scriptId, userId) {
+      return data.keys().hasAll(['userId', 'scriptId', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'scriptId', 'createdAt'])
+        && isValidId(data.userId) && data.userId == userId && data.userId == request.auth.uid
+        && isValidId(data.scriptId) && data.scriptId == scriptId
+        && data.createdAt is timestamp;
+    }
+
+    // Validation Blueprint: BannedUser
+    function isValidBannedUser(data, userId) {
+      return data.keys().hasAll(['userId', 'displayName', 'username', 'reason', 'bannedBy', 'bannedAt'])
+        && data.keys().hasOnly(['userId', 'displayName', 'username', 'reason', 'bannedBy', 'bannedAt'])
+        && isValidId(data.userId) && data.userId == userId
+        && data.displayName is string && data.displayName.size() <= 60
+        && data.username is string && data.username.size() <= 32
+        && data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 400
+        && isValidId(data.bannedBy) && data.bannedBy == request.auth.uid
+        && data.bannedAt is timestamp;
+    }
+
+    // Validation Blueprint: ContentReport
+    function isValidContentReport(data, reportId) {
+      return data.keys().hasAll([
+          'id', 'targetType', 'targetId', 'parentGroupId', 'parentAnalysisId',
+          'targetAuthorId', 'targetAuthorName', 'targetAuthorUsername', 'targetTitle', 'targetExcerpt',
+          'reason', 'details', 'reporterId', 'reporterName', 'status', 'adminNote', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'targetType', 'targetId', 'parentGroupId', 'parentAnalysisId',
+          'targetAuthorId', 'targetAuthorName', 'targetAuthorUsername', 'targetTitle', 'targetExcerpt',
+          'reason', 'details', 'reporterId', 'reporterName', 'status', 'adminNote', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id) && data.id == reportId
+        && data.targetType in ['analysis', 'comment', 'indicator', 'group_message', 'group_analysis', 'user']
+        && isValidId(data.targetId)
+        && data.parentGroupId is string && data.parentGroupId.size() <= 128 && (data.parentGroupId == '' || isValidId(data.parentGroupId))
+        && data.parentAnalysisId is string && data.parentAnalysisId.size() <= 128 && (data.parentAnalysisId == '' || isValidId(data.parentAnalysisId))
+        && isValidId(data.targetAuthorId)
+        && data.targetAuthorName is string && data.targetAuthorName.size() >= 1 && data.targetAuthorName.size() <= 60
+        && data.targetAuthorUsername is string && data.targetAuthorUsername.size() <= 32
+        && data.targetTitle is string && data.targetTitle.size() <= 140
+        && data.targetExcerpt is string && data.targetExcerpt.size() <= 500
+        && data.reason in ['spam', 'abuse', 'misleading', 'inappropriate', 'scam', 'other']
+        && data.details is string && data.details.size() <= 500
+        && isValidId(data.reporterId)
+        && data.reporterName is string && data.reporterName.size() >= 1 && data.reporterName.size() <= 60
+        && data.status in ['pending', 'resolved', 'dismissed']
+        && data.adminNote is string && data.adminNote.size() <= 400
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Unique @username reservation registry
+    match /usernames/{username} {
+      allow get: if isValidUsernameId(username);
+      allow create: if isValidUsernameId(username)
+        && isVerified()
+        && isValidUsernameClaim(incoming(), username)
+        && incoming().updatedAt == request.time
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.username == username;
+      allow update: if isValidUsernameId(username)
+        && isVerified()
+        && isValidUsernameClaim(incoming(), username)
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['updatedAt'])
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.username == username;
+      allow delete: if isValidUsernameId(username)
+        && isVerified()
+        && existing().ownerId == request.auth.uid;
+    }
+
+    // User Public Display Profiles & Owner Private Vaults
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isSignedIn();
+      allow create: if isValidId(userId)
+        && isVerified()
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().updatedAt == request.time
+        && (
+          !('username' in incoming())
+          || incoming().username.size() == 0
+          || existsAfter(/databases/$(database)/documents/usernames/$(incoming().username))
+        );
+      allow update: if isValidId(userId)
+        && isVerified()
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'username', 'telegramUsername',
+          'avatarPreset', 'photoURL', 'bio', 'joinedAt', 'updatedAt'
+        ])
+        && (
+          !('username' in incoming())
+          || incoming().username.size() == 0
+          || existsAfter(/databases/$(database)/documents/usernames/$(incoming().username))
+        );
+
+      match /privateScripts/{scriptId} {
+        allow get: if isValidId(userId) && isValidId(scriptId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(scriptId)
+          && isVerified()
+          && isOwner(userId)
+          && isValidPrivateScript(incoming(), userId, scriptId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId)
+          && isValidId(scriptId)
+          && isVerified()
+          && isOwner(userId)
+          && isValidPrivateScript(incoming(), userId, scriptId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'description', 'code', 'overlay', 'enabled',
+            'visibility', 'scriptCategory', 'publishedId', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(scriptId) && isVerified() && isOwner(userId);
+      }
+
+      match /privateAnalyses/{analysisId} {
+        allow get: if isValidId(userId) && isValidId(analysisId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(analysisId)
+          && isVerified()
+          && isOwner(userId)
+          && isValidPrivateAnalysis(incoming(), userId, analysisId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId)
+          && isValidId(analysisId)
+          && isVerified()
+          && isOwner(userId)
+          && isValidPrivateAnalysis(incoming(), userId, analysisId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'symbol', 'timeframe', 'direction', 'title', 'body', 'chartBars', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(analysisId) && isVerified() && isOwner(userId);
+      }
+
+      match /liked/{scriptId} {
+        allow get: if isValidId(userId) && isValidId(scriptId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(scriptId)
+          && isVerified()
+          && isOwner(userId)
+          && isValidIndicatorLike(incoming(), scriptId, userId)
+          && incoming().createdAt == request.time
+          && existsAfter(/databases/$(database)/documents/community_indicators/$(scriptId)/likes/$(userId));
+        allow delete: if isValidId(userId)
+          && isValidId(scriptId)
+          && isVerified()
+          && isOwner(userId)
+          && !existsAfter(/databases/$(database)/documents/community_indicators/$(scriptId)/likes/$(userId));
+      }
+
+      match /boostedAnalyses/{analysisId} {
+        allow get: if isValidId(userId) && isValidId(analysisId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(analysisId)
+          && isVerified()
+          && isOwner(userId)
+          && isValidAnalysisBoost(incoming(), analysisId, userId)
+          && incoming().createdAt == request.time
+          && existsAfter(/databases/$(database)/documents/community_analyses/$(analysisId)/boosts/$(userId));
+        allow delete: if isValidId(userId)
+          && isValidId(analysisId)
+          && isVerified()
+          && isOwner(userId)
+          && !existsAfter(/databases/$(database)/documents/community_analyses/$(analysisId)/boosts/$(userId));
+      }
+
+      match /following/{targetId} {
+        allow get: if isValidId(userId) && isValidId(targetId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.followerId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(targetId)
+          && isVerified()
+          && isOwner(userId)
+          && isValidFollowRelation(incoming(), userId, targetId)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/users/$(targetId))
+          && existsAfter(/databases/$(database)/documents/users/$(targetId)/followers/$(userId));
+        allow delete: if isValidId(userId)
+          && isValidId(targetId)
+          && isVerified()
+          && isOwner(userId)
+          && !existsAfter(/databases/$(database)/documents/users/$(targetId)/followers/$(userId));
+      }
+
+      match /followers/{followerId} {
+        allow get: if isValidId(userId) && isValidId(followerId) && isSignedIn();
+        allow list: if isValidId(userId) && isSignedIn() && resource.data.targetId == userId;
+        allow create: if isValidId(userId)
+          && isValidId(followerId)
+          && isVerified()
+          && followerId == request.auth.uid
+          && isValidFollowRelation(incoming(), followerId, userId)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && existsAfter(/databases/$(database)/documents/users/$(followerId)/following/$(userId));
+        allow delete: if isValidId(userId)
+          && isValidId(followerId)
+          && isVerified()
+          && followerId == request.auth.uid
+          && !existsAfter(/databases/$(database)/documents/users/$(followerId)/following/$(userId));
+      }
+
+      match /joinedGroups/{groupId} {
+        allow get: if isValidId(userId) && isValidId(groupId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(groupId)
+          && isVerified()
+          && isValidJoinedGroupMembership(incoming(), userId, groupId)
+          && incoming().joinedAt == request.time
+          && (isOwner(userId) || isGroupOwner(groupId))
+          && existsAfter(/databases/$(database)/documents/groups/$(groupId)/members/$(userId));
+        allow delete: if isValidId(userId)
+          && isValidId(groupId)
+          && isVerified()
+          && (isOwner(userId) || isGroupOwner(groupId))
+          && (
+            !existsAfter(/databases/$(database)/documents/groups/$(groupId)/members/$(userId))
+            || !existsAfter(/databases/$(database)/documents/groups/$(groupId))
+          );
+      }
+    }
+
+    // Trading & Mentorship Groups (Master Gate + Admin Approval)
+    match /groups/{groupId} {
+      allow get: if isValidId(groupId);
+      allow list: if resource.data.joinPolicy in ['approval_required', 'open'];
+
+      allow create: if isValidId(groupId)
+        && isVerified()
+        && isValidTradingGroup(incoming(), groupId)
+        && incoming().ownerId == request.auth.uid
+        && incoming().membersCount == 1
+        && incoming().analysesCount == 0
+        && incoming().messagesCount == 0
+        && incoming().lastMemberId == request.auth.uid
+        && incoming().lastMessageId == ''
+        && incoming().lastAnalysisId == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isNotBanned()
+        && existsAfter(/databases/$(database)/documents/groups/$(groupId)/members/$(request.auth.uid))
+        && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/joinedGroups/$(groupId));
+
+      allow update: if isValidId(groupId)
+        && isVerified()
+        && isValidTradingGroup(incoming(), groupId)
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (isNotBanned() || isPlatformAdmin())
+        && (
+          // Action 1: Group Admin edits settings, description, policy, or pinned note
+          (
+            existing().ownerId == request.auth.uid
+            && incoming().membersCount == existing().membersCount
+            && incoming().analysesCount == existing().analysesCount
+            && incoming().messagesCount == existing().messagesCount
+            && incoming().lastMemberId == existing().lastMemberId
+            && incoming().lastMessageId == existing().lastMessageId
+            && incoming().lastAnalysisId == existing().lastAnalysisId
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'description', 'category', 'emblem', 'accentColor',
+              'joinPolicy', 'pinnedNote', 'ownerName', 'ownerUsername', 'ownerPhotoURL', 'updatedAt'
+            ])
+          )
+          // Action 2: Atomic Member Join (+1) via Admin Approval or Open Group
+          || (
+            isValidId(incoming().lastMemberId)
+            && !exists(/databases/$(database)/documents/groups/$(groupId)/members/$(incoming().lastMemberId))
+            && existsAfter(/databases/$(database)/documents/groups/$(groupId)/members/$(incoming().lastMemberId))
+            && incoming().membersCount == existing().membersCount + 1
+            && incoming().analysesCount == existing().analysesCount
+            && incoming().messagesCount == existing().messagesCount
+            && incoming().lastMessageId == existing().lastMessageId
+            && incoming().lastAnalysisId == existing().lastAnalysisId
+            && (
+              existing().ownerId == request.auth.uid
+              || (existing().joinPolicy == 'open' && incoming().lastMemberId == request.auth.uid)
+            )
+            && incoming().diff(existing()).affectedKeys().hasOnly(['membersCount', 'lastMemberId', 'updatedAt'])
+          )
+          // Action 3: Atomic Member Leave or Admin Remove (-1)
+          || (
+            isValidId(incoming().lastMemberId)
+            && incoming().lastMemberId != existing().ownerId
+            && exists(/databases/$(database)/documents/groups/$(groupId)/members/$(incoming().lastMemberId))
+            && !existsAfter(/databases/$(database)/documents/groups/$(groupId)/members/$(incoming().lastMemberId))
+            && existing().membersCount >= 2
+            && incoming().membersCount == existing().membersCount - 1
+            && incoming().analysesCount == existing().analysesCount
+            && incoming().messagesCount == existing().messagesCount
+            && incoming().lastMessageId == existing().lastMessageId
+            && incoming().lastAnalysisId == existing().lastAnalysisId
+            && (existing().ownerId == request.auth.uid || incoming().lastMemberId == request.auth.uid)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['membersCount', 'lastMemberId', 'updatedAt'])
+          )
+          // Action 4: Approved Member Sends Group Chat Message (+1)
+          || (
+            isGroupMember(groupId)
+            && isValidId(incoming().lastMessageId)
+            && !exists(/databases/$(database)/documents/groups/$(groupId)/messages/$(incoming().lastMessageId))
+            && existsAfter(/databases/$(database)/documents/groups/$(groupId)/messages/$(incoming().lastMessageId))
+            && incoming().messagesCount == existing().messagesCount + 1
+            && incoming().membersCount == existing().membersCount
+            && incoming().analysesCount == existing().analysesCount
+            && incoming().lastMemberId == existing().lastMemberId
+            && incoming().lastAnalysisId == existing().lastAnalysisId
+            && incoming().diff(existing()).affectedKeys().hasOnly(['messagesCount', 'lastMessageId', 'updatedAt'])
+          )
+          // Action 5: Approved Member Publishes Group Chart Analysis (+1)
+          || (
+            isGroupMember(groupId)
+            && isValidId(incoming().lastAnalysisId)
+            && !exists(/databases/$(database)/documents/groups/$(groupId)/analyses/$(incoming().lastAnalysisId))
+            && existsAfter(/databases/$(database)/documents/groups/$(groupId)/analyses/$(incoming().lastAnalysisId))
+            && incoming().analysesCount == existing().analysesCount + 1
+            && incoming().membersCount == existing().membersCount
+            && incoming().messagesCount == existing().messagesCount
+            && incoming().lastMemberId == existing().lastMemberId
+            && incoming().lastMessageId == existing().lastMessageId
+            && incoming().diff(existing()).affectedKeys().hasOnly(['analysesCount', 'lastAnalysisId', 'updatedAt'])
+          )
+          // Action 6: Delete Group Chart Analysis (-1)
+          || (
+            (isGroupMember(groupId) || isPlatformAdmin())
+            && isValidId(incoming().lastAnalysisId)
+            && exists(/databases/$(database)/documents/groups/$(groupId)/analyses/$(incoming().lastAnalysisId))
+            && !existsAfter(/databases/$(database)/documents/groups/$(groupId)/analyses/$(incoming().lastAnalysisId))
+            && existing().analysesCount >= 1
+            && incoming().analysesCount == existing().analysesCount - 1
+            && incoming().membersCount == existing().membersCount
+            && incoming().messagesCount == existing().messagesCount
+            && incoming().lastMemberId == existing().lastMemberId
+            && incoming().lastMessageId == existing().lastMessageId
+            && incoming().diff(existing()).affectedKeys().hasOnly(['analysesCount', 'lastAnalysisId', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(groupId)
+        && isVerified()
+        && (existing().ownerId == request.auth.uid || isPlatformAdmin());
+
+      // Approved Members (Master Gate for group subcollections)
+      match /members/{memberId} {
+        allow get: if isValidId(groupId) && isValidId(memberId) && (isOwner(memberId) || isGroupMember(groupId) || isPlatformAdmin());
+        allow list: if isValidId(groupId) && (isGroupMember(groupId) || isPlatformAdmin()) && resource.data.groupId == groupId;
+
+        allow create: if isValidId(groupId)
+          && isValidId(memberId)
+          && isVerified()
+          && isValidGroupMember(incoming(), groupId, memberId)
+          && incoming().joinedAt == request.time
+          && isNotBanned()
+          && existsAfter(/databases/$(database)/documents/users/$(memberId)/joinedGroups/$(groupId))
+          && (
+            // Branch A: Creator initializing own group atomically
+            (
+              memberId == request.auth.uid
+              && incoming().role == 'admin'
+              && getAfter(/databases/$(database)/documents/groups/$(groupId)).data.ownerId == request.auth.uid
+            )
+            // Branch B: Self-join in an Open group
+            || (
+              memberId == request.auth.uid
+              && incoming().role == 'member'
+              && get(/databases/$(database)/documents/groups/$(groupId)).data.joinPolicy == 'open'
+              && getAfter(/databases/$(database)/documents/groups/$(groupId)).data.membersCount
+                 == get(/databases/$(database)/documents/groups/$(groupId)).data.membersCount + 1
+              && getAfter(/databases/$(database)/documents/groups/$(groupId)).data.lastMemberId == memberId
+            )
+            // Branch C: Group Admin approving a pending join request
+            || (
+              isGroupOwner(groupId)
+              && incoming().role == 'member'
+              && exists(/databases/$(database)/documents/groups/$(groupId)/requests/$(memberId))
+              && !existsAfter(/databases/$(database)/documents/groups/$(groupId)/requests/$(memberId))
+              && getAfter(/databases/$(database)/documents/groups/$(groupId)).data.membersCount
+                 == get(/databases/$(database)/documents/groups/$(groupId)).data.membersCount + 1
+              && getAfter(/databases/$(database)/documents/groups/$(groupId)).data.lastMemberId == memberId
+            )
+          );
+
+        allow delete: if isValidId(groupId)
+          && isValidId(memberId)
+          && isVerified()
+          && (isOwner(memberId) || isGroupOwner(groupId))
+          && memberId != get(/databases/$(database)/documents/groups/$(groupId)).data.ownerId
+          && !existsAfter(/databases/$(database)/documents/users/$(memberId)/joinedGroups/$(groupId))
+          && getAfter(/databases/$(database)/documents/groups/$(groupId)).data.membersCount
+             == get(/databases/$(database)/documents/groups/$(groupId)).data.membersCount - 1;
+      }
+
+      // Pending Membership Requests (Admin Approval Queue)
+      match /requests/{userId} {
+        allow get: if isValidId(groupId) && isValidId(userId) && (isOwner(userId) || isGroupOwner(groupId));
+        allow list: if isValidId(groupId) && isSignedIn() && (isGroupOwner(groupId) || resource.data.userId == request.auth.uid) && resource.data.groupId == groupId;
+        allow create: if isValidId(groupId)
+          && isValidId(userId)
+          && isVerified()
+          && isOwner(userId)
+          && isValidGroupJoinRequest(incoming(), groupId, userId)
+          && incoming().createdAt == request.time
+          && isNotBanned()
+          && exists(/databases/$(database)/documents/groups/$(groupId))
+          && !exists(/databases/$(database)/documents/groups/$(groupId)/members/$(userId));
+        allow delete: if isValidId(groupId)
+          && isValidId(userId)
+          && isVerified()
+          && (isOwner(userId) || isGroupOwner(groupId) || isPlatformAdmin());
+      }
+
+      // Member-Only Real-Time Group Chat
+      match /messages/{messageId} {
+        allow get: if isValidId(groupId) && isValidId(messageId) && (isGroupMember(groupId) || isPlatformAdmin());
+        allow list: if isValidId(groupId) && (isGroupMember(groupId) || isPlatformAdmin()) && resource.data.groupId == groupId;
+        allow create: if isValidId(groupId)
+          && isValidId(messageId)
+          && isVerified()
+          && isValidGroupMessage(incoming(), groupId, messageId)
+          && incoming().authorId == request.auth.uid
+          && incoming().isPinned == false
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isNotBanned()
+          && isGroupMember(groupId)
+          && (
+            (incoming().authorRole == 'admin' && isGroupOwner(groupId))
+            || (incoming().authorRole == 'member' && !isGroupOwner(groupId))
+          )
+          && getAfter(/databases/$(database)/documents/groups/$(groupId)).data.lastMessageId == messageId
+          && getAfter(/databases/$(database)/documents/groups/$(groupId)).data.messagesCount
+             == get(/databases/$(database)/documents/groups/$(groupId)).data.messagesCount + 1;
+        allow update: if isValidId(groupId)
+          && isValidId(messageId)
+          && isVerified()
+          && isValidGroupMessage(incoming(), groupId, messageId)
+          && incoming().authorId == existing().authorId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && isNotBanned()
+          && isGroupOwner(groupId)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['isPinned', 'updatedAt']);
+        allow delete: if isValidId(groupId)
+          && isValidId(messageId)
+          && isVerified()
+          && (
+            (isGroupMember(groupId) && (existing().authorId == request.auth.uid || isGroupOwner(groupId)))
+            || isPlatformAdmin()
+          );
+      }
+
+      // Member-Only Group Chart Analyses & Mentor Feedback
+      match /analyses/{analysisId} {
+        allow get: if isValidId(groupId) && isValidId(analysisId) && (isGroupMember(groupId) || isPlatformAdmin());
+        allow list: if isValidId(groupId) && (isGroupMember(groupId) || isPlatformAdmin()) && resource.data.groupId == groupId;
+        allow create: if isValidId(groupId)
+          && isValidId(analysisId)
+          && isVerified()
+          && isValidGroupAnalysis(incoming(), groupId, analysisId)
+          && incoming().authorId == request.auth.uid
+          && incoming().mentorApproved == false
+          && incoming().mentorFeedback == ''
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isNotBanned()
+          && isGroupMember(groupId)
+          && getAfter(/databases/$(database)/documents/groups/$(groupId)).data.lastAnalysisId == analysisId
+          && getAfter(/databases/$(database)/documents/groups/$(groupId)).data.analysesCount
+             == get(/databases/$(database)/documents/groups/$(groupId)).data.analysesCount + 1;
+        allow update: if isValidId(groupId)
+          && isValidId(analysisId)
+          && isVerified()
+          && isValidGroupAnalysis(incoming(), groupId, analysisId)
+          && incoming().authorId == existing().authorId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && isNotBanned()
+          && isGroupMember(groupId)
+          && (
+            (
+              existing().authorId == request.auth.uid
+              && incoming().mentorApproved == existing().mentorApproved
+              && incoming().mentorFeedback == existing().mentorFeedback
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'symbol', 'timeframe', 'direction', 'title', 'body',
+                'entryPrice', 'stopLoss', 'takeProfit', 'chartBars', 'updatedAt'
+              ])
+            )
+            || (
+              isGroupOwner(groupId)
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'mentorApproved', 'mentorFeedback', 'updatedAt'
+              ])
+            )
+          );
+        allow delete: if isValidId(groupId)
+          && isValidId(analysisId)
+          && isVerified()
+          && (
+            (isGroupMember(groupId) && (existing().authorId == request.auth.uid || isGroupOwner(groupId)))
+            || isPlatformAdmin()
+          )
+          && getAfter(/databases/$(database)/documents/groups/$(groupId)).data.lastAnalysisId == analysisId
+          && getAfter(/databases/$(database)/documents/groups/$(groupId)).data.analysesCount
+             == get(/databases/$(database)/documents/groups/$(groupId)).data.analysesCount - 1;
+      }
+
+      // Interactive Chart Skill Drills & Quizzes
+      match /drills/{drillId} {
+        allow get: if isValidId(groupId) && isValidId(drillId) && (isGroupMember(groupId) || isPlatformAdmin());
+        allow list: if isValidId(groupId) && (isGroupMember(groupId) || isPlatformAdmin()) && resource.data.groupId == groupId;
+        allow create: if isValidId(groupId)
+          && isValidId(drillId)
+          && isVerified()
+          && isValidGroupSkillDrill(incoming(), groupId, drillId)
+          && incoming().authorId == request.auth.uid
+          && incoming().votesCount == 0
+          && incoming().lastVoterId == ''
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isNotBanned()
+          && isGroupOwner(groupId);
+        allow update: if isValidId(groupId)
+          && isValidId(drillId)
+          && isVerified()
+          && isValidGroupSkillDrill(incoming(), groupId, drillId)
+          && incoming().authorId == existing().authorId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && isNotBanned()
+          && isGroupMember(groupId)
+          && isValidId(incoming().lastVoterId)
+          && incoming().lastVoterId == request.auth.uid
+          && !exists(/databases/$(database)/documents/groups/$(groupId)/drills/$(drillId)/votes/$(request.auth.uid))
+          && existsAfter(/databases/$(database)/documents/groups/$(groupId)/drills/$(drillId)/votes/$(request.auth.uid))
+          && incoming().votesCount == existing().votesCount + 1
+          && incoming().diff(existing()).affectedKeys().hasOnly(['votesCount', 'lastVoterId', 'updatedAt']);
+        allow delete: if isValidId(groupId)
+          && isValidId(drillId)
+          && isVerified()
+          && (isGroupOwner(groupId) || isPlatformAdmin());
+
+        match /votes/{userId} {
+          allow get: if isValidId(groupId) && isValidId(drillId) && isValidId(userId) && (isGroupMember(groupId) || isPlatformAdmin());
+          allow list: if isValidId(groupId) && isValidId(drillId) && (isGroupMember(groupId) || isPlatformAdmin()) && resource.data.drillId == drillId;
+          allow create: if isValidId(groupId)
+            && isValidId(drillId)
+            && isValidId(userId)
+            && isVerified()
+            && isOwner(userId)
+            && isValidGroupDrillVote(incoming(), drillId, userId)
+            && incoming().createdAt == request.time
+            && isNotBanned()
+            && isGroupMember(groupId)
+            && exists(/databases/$(database)/documents/groups/$(groupId)/drills/$(drillId))
+            && getAfter(/databases/$(database)/documents/groups/$(groupId)/drills/$(drillId)).data.votesCount
+               == get(/databases/$(database)/documents/groups/$(groupId)/drills/$(drillId)).data.votesCount + 1
+            && getAfter(/databases/$(database)/documents/groups/$(groupId)/drills/$(drillId)).data.lastVoterId == userId;
+        }
+      }
+    }
+
+    // Public Community Chart Analyses
+    match /community_analyses/{analysisId} {
+      allow get: if isValidId(analysisId) && existing().visibility == 'public';
+      allow list: if resource.data.visibility == 'public';
+
+      allow create: if isValidId(analysisId)
+        && isVerified()
+        && isValidPublicAnalysis(incoming(), analysisId)
+        && incoming().authorId == request.auth.uid
+        && incoming().isEditorsPick == false
+        && incoming().boostsCount == 0
+        && incoming().commentsCount == 0
+        && incoming().lastCommentId == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isNotBanned();
+
+      allow update: if isValidId(analysisId)
+        && isVerified()
+        && isValidPublicAnalysis(incoming(), analysisId)
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().isEditorsPick == existing().isEditorsPick
+        && incoming().updatedAt == request.time
+        && isNotBanned()
+        && (
+          // Action 1: Author edits analysis content
+          (
+            existing().authorId == request.auth.uid
+            && incoming().boostsCount == existing().boostsCount
+            && incoming().commentsCount == existing().commentsCount
+            && incoming().lastCommentId == existing().lastCommentId
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'authorName', 'authorUsername', 'authorPhotoURL', 'authorAvatarPreset',
+              'symbol', 'timeframe', 'direction', 'title', 'body', 'chartBars', 'updatedAt'
+            ])
+          )
+          // Action 2: Atomic Boost (+1)
+          || (
+            !exists(/databases/$(database)/documents/community_analyses/$(analysisId)/boosts/$(request.auth.uid))
+            && existsAfter(/databases/$(database)/documents/community_analyses/$(analysisId)/boosts/$(request.auth.uid))
+            && incoming().boostsCount == existing().boostsCount + 1
+            && incoming().commentsCount == existing().commentsCount
+            && incoming().lastCommentId == existing().lastCommentId
+            && incoming().diff(existing()).affectedKeys().hasOnly(['boostsCount', 'updatedAt'])
+          )
+          // Action 3: Atomic Unboost (-1)
+          || (
+            exists(/databases/$(database)/documents/community_analyses/$(analysisId)/boosts/$(request.auth.uid))
+            && !existsAfter(/databases/$(database)/documents/community_analyses/$(analysisId)/boosts/$(request.auth.uid))
+            && existing().boostsCount >= 1
+            && incoming().boostsCount == existing().boostsCount - 1
+            && incoming().commentsCount == existing().commentsCount
+            && incoming().lastCommentId == existing().lastCommentId
+            && incoming().diff(existing()).affectedKeys().hasOnly(['boostsCount', 'updatedAt'])
+          )
+          // Action 4: Atomic Comment (+1)
+          || (
+            isValidId(incoming().lastCommentId)
+            && !exists(/databases/$(database)/documents/community_analyses/$(analysisId)/comments/$(incoming().lastCommentId))
+            && existsAfter(/databases/$(database)/documents/community_analyses/$(analysisId)/comments/$(incoming().lastCommentId))
+            && incoming().commentsCount == existing().commentsCount + 1
+            && incoming().boostsCount == existing().boostsCount
+            && incoming().diff(existing()).affectedKeys().hasOnly(['commentsCount', 'lastCommentId', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(analysisId)
+        && isVerified()
+        && (existing().authorId == request.auth.uid || isPlatformAdmin());
+
+      match /boosts/{userId} {
+        allow get: if isValidId(analysisId) && isValidId(userId) && isOwner(userId);
+        allow create: if isValidId(analysisId)
+          && isValidId(userId)
+          && isVerified()
+          && isOwner(userId)
+          && isValidAnalysisBoost(incoming(), analysisId, userId)
+          && incoming().createdAt == request.time
+          && isNotBanned()
+          && exists(/databases/$(database)/documents/community_analyses/$(analysisId))
+          && getAfter(/databases/$(database)/documents/community_analyses/$(analysisId)).data.boostsCount
+             == get(/databases/$(database)/documents/community_analyses/$(analysisId)).data.boostsCount + 1;
+        allow delete: if isValidId(analysisId)
+          && isValidId(userId)
+          && isVerified()
+          && isOwner(userId)
+          && exists(/databases/$(database)/documents/community_analyses/$(analysisId))
+          && getAfter(/databases/$(database)/documents/community_analyses/$(analysisId)).data.boostsCount
+             == get(/databases/$(database)/documents/community_analyses/$(analysisId)).data.boostsCount - 1;
+      }
+
+      match /comments/{commentId} {
+        allow get: if isValidId(analysisId) && isValidId(commentId);
+        allow list: if isValidId(analysisId) && resource.data.analysisId == analysisId;
+        allow create: if isValidId(analysisId)
+          && isValidId(commentId)
+          && isVerified()
+          && isValidAnalysisComment(incoming(), analysisId, commentId)
+          && incoming().createdAt == request.time
+          && isNotBanned()
+          && exists(/databases/$(database)/documents/community_analyses/$(analysisId))
+          && getAfter(/databases/$(database)/documents/community_analyses/$(analysisId)).data.commentsCount
+             == get(/databases/$(database)/documents/community_analyses/$(analysisId)).data.commentsCount + 1
+          && getAfter(/databases/$(database)/documents/community_analyses/$(analysisId)).data.lastCommentId == commentId;
+        allow delete: if isValidId(analysisId)
+          && isValidId(commentId)
+          && isVerified()
+          && (existing().authorId == request.auth.uid || isPlatformAdmin());
+      }
+    }
+
+    // Published Community Indicators (Open-Source or Protected Closed-Source)
+    match /community_indicators/{scriptId} {
+      allow get: if isValidId(scriptId) && existing().visibility in ['public_open', 'public_protected'];
+      allow list: if resource.data.visibility in ['public_open', 'public_protected'];
+
+      allow create: if isValidId(scriptId)
+        && isVerified()
+        && isValidCommunityIndicator(incoming(), scriptId)
+        && incoming().authorId == request.auth.uid
+        && incoming().likesCount == 0
+        && incoming().usesCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isNotBanned();
+
+      allow update: if isValidId(scriptId)
+        && isVerified()
+        && isValidCommunityIndicator(incoming(), scriptId)
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isNotBanned()
+        && (
+          // Action 1: Author edits indicator metadata/code/protection mode
+          (
+            existing().authorId == request.auth.uid
+            && incoming().likesCount == existing().likesCount
+            && incoming().usesCount == existing().usesCount
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'authorName', 'name', 'description', 'visibility',
+              'scriptCategory', 'overlay', 'code', 'protectedOps', 'updatedAt'
+            ])
+          )
+          // Action 2: Atomic Like (+1) synchronized with /likes/{uid}
+          || (
+            !exists(/databases/$(database)/documents/community_indicators/$(scriptId)/likes/$(request.auth.uid))
+            && existsAfter(/databases/$(database)/documents/community_indicators/$(scriptId)/likes/$(request.auth.uid))
+            && incoming().likesCount == existing().likesCount + 1
+            && incoming().usesCount == existing().usesCount
+            && incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt'])
+          )
+          // Action 3: Atomic Unlike (-1) synchronized with /likes/{uid}
+          || (
+            exists(/databases/$(database)/documents/community_indicators/$(scriptId)/likes/$(request.auth.uid))
+            && !existsAfter(/databases/$(database)/documents/community_indicators/$(scriptId)/likes/$(request.auth.uid))
+            && existing().likesCount >= 1
+            && incoming().likesCount == existing().likesCount - 1
+            && incoming().usesCount == existing().usesCount
+            && incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(scriptId)
+        && isVerified()
+        && (existing().authorId == request.auth.uid || isPlatformAdmin());
+
+      match /likes/{userId} {
+        allow get: if isValidId(scriptId) && isValidId(userId) && isOwner(userId);
+        allow create: if isValidId(scriptId)
+          && isValidId(userId)
+          && isVerified()
+          && isOwner(userId)
+          && isValidIndicatorLike(incoming(), scriptId, userId)
+          && incoming().createdAt == request.time
+          && isNotBanned()
+          && exists(/databases/$(database)/documents/community_indicators/$(scriptId))
+          && getAfter(/databases/$(database)/documents/community_indicators/$(scriptId)).data.likesCount
+             == get(/databases/$(database)/documents/community_indicators/$(scriptId)).data.likesCount + 1;
+        allow delete: if isValidId(scriptId)
+          && isValidId(userId)
+          && isVerified()
+          && isOwner(userId)
+          && exists(/databases/$(database)/documents/community_indicators/$(scriptId))
+          && getAfter(/databases/$(database)/documents/community_indicators/$(scriptId)).data.likesCount
+             == get(/databases/$(database)/documents/community_indicators/$(scriptId)).data.likesCount - 1;
+      }
+    }
+
+    // Platform-Wide Account Suspensions (Admin Only for management; owner can check own ban state)
+    match /banned_users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isPlatformAdmin());
+      allow list: if isPlatformAdmin() && resource.data.userId is string;
+      allow create: if isValidId(userId)
+        && isPlatformAdmin()
+        && userId != request.auth.uid
+        && isValidBannedUser(incoming(), userId)
+        && incoming().bannedBy == request.auth.uid
+        && incoming().bannedAt == request.time;
+      allow delete: if isValidId(userId) && isPlatformAdmin();
+    }
+
+    // Content & Account Violation Reports
+    match /reports/{reportId} {
+      allow get: if isValidId(reportId)
+        && (isPlatformAdmin() || (isSignedIn() && existing().reporterId == request.auth.uid));
+      allow list: if isPlatformAdmin() || (isSignedIn() && resource.data.reporterId == request.auth.uid);
+      allow create: if isValidId(reportId)
+        && isVerified()
+        && isValidContentReport(incoming(), reportId)
+        && incoming().reporterId == request.auth.uid
+        && incoming().reporterId != incoming().targetAuthorId
+        && incoming().status == 'pending'
+        && incoming().adminNote == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isNotBanned();
+      allow update: if isValidId(reportId)
+        && isPlatformAdmin()
+        && isValidContentReport(incoming(), reportId)
+        && incoming().id == existing().id
+        && incoming().reporterId == existing().reporterId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']);
+      allow delete: if isValidId(reportId) && isPlatformAdmin();
+    }
+  }
+}

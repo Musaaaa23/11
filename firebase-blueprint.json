@@ -1,0 +1,546 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Public display identity for indicator and analysis authors without PII.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "username": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^$|^[a-z0-9_]{3,32}$"
+        },
+        "telegramUsername": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^$|^[a-zA-Z0-9_]{3,32}$"
+        },
+        "avatarPreset": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^$|^[a-zA-Z0-9_\\-]{1,32}$"
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500,
+          "pattern": "^$|^https://.*"
+        },
+        "bio": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "joinedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "updatedAt"]
+    },
+    "UsernameClaim": {
+      "title": "UsernameClaim",
+      "description": "Unique lowercase @username reservation mapped to a verified owner UID.",
+      "type": "object",
+      "properties": {
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 32,
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["username", "ownerId", "updatedAt"]
+    },
+    "PublicAnalysis": {
+      "title": "PublicAnalysis",
+      "description": "Public chart analysis published to the Community feed.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "authorUsername": { "type": "string", "maxLength": 32, "pattern": "^$|^[a-z0-9_]{3,32}$" },
+        "authorPhotoURL": { "type": "string", "maxLength": 500, "pattern": "^$|^https://.*" },
+        "authorAvatarPreset": { "type": "string", "maxLength": 32 },
+        "symbol": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "timeframe": { "type": "string", "minLength": 1, "maxLength": 8 },
+        "direction": { "type": "string", "enum": ["long", "short", "edu"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "body": { "type": "string", "maxLength": 2000 },
+        "visibility": { "type": "string", "enum": ["public"] },
+        "isEditorsPick": { "type": "boolean" },
+        "chartBars": { "type": "array", "description": "Compact OHLC price series for chart thumbnail preview." },
+        "boostsCount": { "type": "integer" },
+        "commentsCount": { "type": "integer" },
+        "lastCommentId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "authorId", "authorName", "authorUsername", "authorPhotoURL", "authorAvatarPreset",
+        "symbol", "timeframe", "direction", "title", "body", "visibility", "isEditorsPick",
+        "chartBars", "boostsCount", "commentsCount", "lastCommentId", "createdAt", "updatedAt"
+      ]
+    },
+    "PrivateAnalysis": {
+      "title": "PrivateAnalysis",
+      "description": "Owner-only private trading analysis stored in the user's vault.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "symbol": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "timeframe": { "type": "string", "minLength": 1, "maxLength": 8 },
+        "direction": { "type": "string", "enum": ["long", "short", "edu"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "body": { "type": "string", "maxLength": 2000 },
+        "visibility": { "type": "string", "enum": ["private"] },
+        "chartBars": { "type": "array", "description": "Compact OHLC price series for chart thumbnail preview." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "ownerId", "symbol", "timeframe", "direction",
+        "title", "body", "visibility", "chartBars", "createdAt", "updatedAt"
+      ]
+    },
+    "AnalysisBoost": {
+      "title": "AnalysisBoost",
+      "description": "Atomic per-user boost record on a published community analysis.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "analysisId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "analysisId", "createdAt"]
+    },
+    "AnalysisComment": {
+      "title": "AnalysisComment",
+      "description": "User comment on a public community analysis.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "analysisId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "authorUsername": { "type": "string", "maxLength": 32, "pattern": "^$|^[a-z0-9_]{3,32}$" },
+        "authorPhotoURL": { "type": "string", "maxLength": 500, "pattern": "^$|^https://.*" },
+        "authorAvatarPreset": { "type": "string", "maxLength": 32 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "analysisId", "authorId", "authorName", "authorUsername",
+        "authorPhotoURL", "authorAvatarPreset", "text", "createdAt"
+      ]
+    },
+    "FollowRelation": {
+      "title": "FollowRelation",
+      "description": "Follow link between followerId and targetId synchronized atomically.",
+      "type": "object",
+      "properties": {
+        "followerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "targetUsername": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["followerId", "targetId", "targetName", "targetUsername", "createdAt"]
+    },
+    "PrivateScript": {
+      "title": "PrivateScript",
+      "description": "User's private and master-source Pine Script indicator stored in their personal vault.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 400 },
+        "code": { "type": "string", "minLength": 1, "maxLength": 20000 },
+        "overlay": { "type": "boolean" },
+        "enabled": { "type": "boolean" },
+        "visibility": { "type": "string", "enum": ["private", "public_protected", "public_open"] },
+        "scriptCategory": { "type": "string", "enum": ["trend", "momentum", "volatility", "volume", "strategy"] },
+        "publishedId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "ownerId", "name", "description", "code", "overlay", "enabled",
+        "visibility", "scriptCategory", "publishedId", "createdAt", "updatedAt"
+      ]
+    },
+    "CommunityIndicator": {
+      "title": "CommunityIndicator",
+      "description": "Published community indicator, either open-source or protected closed-source.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 400 },
+        "visibility": { "type": "string", "enum": ["public_open", "public_protected"] },
+        "scriptCategory": { "type": "string", "enum": ["trend", "momentum", "volatility", "volume", "strategy"] },
+        "overlay": { "type": "boolean" },
+        "code": { "type": "string", "maxLength": 20000 },
+        "protectedOps": { "type": "array", "description": "Compiled execution instructions for protected indicators (empty for open-source)." },
+        "likesCount": { "type": "integer" },
+        "usesCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "authorId", "authorName", "name", "description", "visibility",
+        "scriptCategory", "overlay", "code", "protectedOps", "likesCount",
+        "usesCount", "createdAt", "updatedAt"
+      ]
+    },
+    "IndicatorLike": {
+      "title": "IndicatorLike",
+      "description": "Per-user atomic like record on a published community indicator.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "scriptId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "scriptId", "createdAt"]
+    },
+    "TradingGroup": {
+      "title": "TradingGroup",
+      "description": "Community trading and mentorship group with admin approval workflow.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 500 },
+        "category": { "type": "string", "enum": ["smc", "scalping", "swing", "crypto", "gold_fx", "education"] },
+        "emblem": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "accentColor": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "joinPolicy": { "type": "string", "enum": ["approval_required", "open"] },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "ownerUsername": { "type": "string", "maxLength": 32, "pattern": "^$|^[a-z0-9_]{3,32}$" },
+        "ownerPhotoURL": { "type": "string", "maxLength": 500, "pattern": "^$|^https://.*" },
+        "pinnedNote": { "type": "string", "maxLength": 400 },
+        "membersCount": { "type": "integer" },
+        "analysesCount": { "type": "integer" },
+        "messagesCount": { "type": "integer" },
+        "lastMemberId": { "type": "string", "maxLength": 128 },
+        "lastMessageId": { "type": "string", "maxLength": 128 },
+        "lastAnalysisId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "name", "description", "category", "emblem", "accentColor", "joinPolicy",
+        "ownerId", "ownerName", "ownerUsername", "ownerPhotoURL", "pinnedNote",
+        "membersCount", "analysesCount", "messagesCount",
+        "lastMemberId", "lastMessageId", "lastAnalysisId", "createdAt", "updatedAt"
+      ]
+    },
+    "GroupMember": {
+      "title": "GroupMember",
+      "description": "Approved member record inside a trading group.",
+      "type": "object",
+      "properties": {
+        "groupId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "username": { "type": "string", "maxLength": 32, "pattern": "^$|^[a-z0-9_]{3,32}$" },
+        "photoURL": { "type": "string", "maxLength": 500, "pattern": "^$|^https://.*" },
+        "avatarPreset": { "type": "string", "maxLength": 32 },
+        "role": { "type": "string", "enum": ["admin", "member"] },
+        "joinedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["groupId", "userId", "displayName", "username", "photoURL", "avatarPreset", "role", "joinedAt"]
+    },
+    "GroupJoinRequest": {
+      "title": "GroupJoinRequest",
+      "description": "Pending membership request awaiting group admin approval.",
+      "type": "object",
+      "properties": {
+        "groupId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "username": { "type": "string", "maxLength": 32, "pattern": "^$|^[a-z0-9_]{3,32}$" },
+        "photoURL": { "type": "string", "maxLength": 500, "pattern": "^$|^https://.*" },
+        "avatarPreset": { "type": "string", "maxLength": 32 },
+        "note": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["groupId", "userId", "displayName", "username", "photoURL", "avatarPreset", "note", "createdAt"]
+    },
+    "JoinedGroupMembership": {
+      "title": "JoinedGroupMembership",
+      "description": "User's index of groups where membership is approved.",
+      "type": "object",
+      "properties": {
+        "groupId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "groupName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "role": { "type": "string", "enum": ["admin", "member"] },
+        "joinedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["groupId", "userId", "groupName", "role", "joinedAt"]
+    },
+    "GroupMessage": {
+      "title": "GroupMessage",
+      "description": "Real-time chat message and chart callout inside an approved trading group.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "groupId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "authorUsername": { "type": "string", "maxLength": 32, "pattern": "^$|^[a-z0-9_]{3,32}$" },
+        "authorPhotoURL": { "type": "string", "maxLength": 500, "pattern": "^$|^https://.*" },
+        "authorAvatarPreset": { "type": "string", "maxLength": 32 },
+        "authorRole": { "type": "string", "enum": ["admin", "member"] },
+        "text": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "attachedSymbol": { "type": "string", "maxLength": 24 },
+        "attachedTimeframe": { "type": "string", "maxLength": 8 },
+        "attachedDirection": { "type": "string", "enum": ["", "long", "short", "edu"] },
+        "isPinned": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "groupId", "authorId", "authorName", "authorUsername", "authorPhotoURL",
+        "authorAvatarPreset", "authorRole", "text", "attachedSymbol", "attachedTimeframe",
+        "attachedDirection", "isPinned", "createdAt", "updatedAt"
+      ]
+    },
+    "GroupAnalysis": {
+      "title": "GroupAnalysis",
+      "description": "Chart analysis and risk-reward setup shared inside a trading group with mentor review.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "groupId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "authorUsername": { "type": "string", "maxLength": 32, "pattern": "^$|^[a-z0-9_]{3,32}$" },
+        "authorPhotoURL": { "type": "string", "maxLength": 500, "pattern": "^$|^https://.*" },
+        "authorAvatarPreset": { "type": "string", "maxLength": 32 },
+        "symbol": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "timeframe": { "type": "string", "minLength": 1, "maxLength": 8 },
+        "direction": { "type": "string", "enum": ["long", "short", "edu"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "body": { "type": "string", "maxLength": 2000 },
+        "entryPrice": { "type": "string", "maxLength": 32 },
+        "stopLoss": { "type": "string", "maxLength": 32 },
+        "takeProfit": { "type": "string", "maxLength": 32 },
+        "chartBars": { "type": "array", "description": "Compact OHLC bar series for group chart preview." },
+        "mentorApproved": { "type": "boolean" },
+        "mentorFeedback": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "groupId", "authorId", "authorName", "authorUsername", "authorPhotoURL",
+        "authorAvatarPreset", "symbol", "timeframe", "direction", "title", "body",
+        "entryPrice", "stopLoss", "takeProfit", "chartBars",
+        "mentorApproved", "mentorFeedback", "createdAt", "updatedAt"
+      ]
+    },
+    "GroupSkillDrill": {
+      "title": "GroupSkillDrill",
+      "description": "Interactive chart skill drill / quiz created by the group mentor.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "groupId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "symbol": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "timeframe": { "type": "string", "minLength": 1, "maxLength": 8 },
+        "chartBars": { "type": "array", "description": "Compact OHLC bar series for the chart scenario." },
+        "question": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "options": { "type": "array", "description": "2 to 4 multiple choice answers." },
+        "correctIndex": { "type": "integer" },
+        "explanation": { "type": "string", "maxLength": 600 },
+        "votesCount": { "type": "integer" },
+        "lastVoterId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "groupId", "authorId", "symbol", "timeframe", "chartBars",
+        "question", "options", "correctIndex", "explanation",
+        "votesCount", "lastVoterId", "createdAt", "updatedAt"
+      ]
+    },
+    "GroupDrillVote": {
+      "title": "GroupDrillVote",
+      "description": "Single-user vote on a group skill drill.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "drillId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "selectedIndex": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "drillId", "selectedIndex", "createdAt"]
+    },
+    "BannedUser": {
+      "title": "BannedUser",
+      "description": "Account suspension record managed strictly by the platform admin.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "maxLength": 60 },
+        "username": { "type": "string", "maxLength": 32 },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "bannedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bannedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "username", "reason", "bannedBy", "bannedAt"]
+    },
+    "ContentReport": {
+      "title": "ContentReport",
+      "description": "User-submitted violation report for community analyses, comments, indicators, group content, or user accounts.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetType": { "type": "string", "enum": ["analysis", "comment", "indicator", "group_message", "group_analysis", "user"] },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "parentGroupId": { "type": "string", "maxLength": 128 },
+        "parentAnalysisId": { "type": "string", "maxLength": 128 },
+        "targetAuthorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetAuthorName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "targetAuthorUsername": { "type": "string", "maxLength": 32 },
+        "targetTitle": { "type": "string", "maxLength": 140 },
+        "targetExcerpt": { "type": "string", "maxLength": 500 },
+        "reason": { "type": "string", "enum": ["spam", "abuse", "misleading", "inappropriate", "scam", "other"] },
+        "details": { "type": "string", "maxLength": 500 },
+        "reporterId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reporterName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "status": { "type": "string", "enum": ["pending", "resolved", "dismissed"] },
+        "adminNote": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "targetType", "targetId", "parentGroupId", "parentAnalysisId",
+        "targetAuthorId", "targetAuthorName", "targetAuthorUsername", "targetTitle", "targetExcerpt",
+        "reason", "details", "reporterId", "reporterName", "status", "adminNote", "createdAt", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User display profile without PII."
+    },
+    "/usernames/{username}": {
+      "schema": { "$ref": "#/entities/UsernameClaim" },
+      "description": "Atomic unique @username reservation records."
+    },
+    "/users/{userId}/privateScripts/{scriptId}": {
+      "schema": { "$ref": "#/entities/PrivateScript" },
+      "description": "Owner-only private and master-source Pine Script vault."
+    },
+    "/users/{userId}/privateAnalyses/{analysisId}": {
+      "schema": { "$ref": "#/entities/PrivateAnalysis" },
+      "description": "Owner-only private trading analyses vault."
+    },
+    "/users/{userId}/boostedAnalyses/{analysisId}": {
+      "schema": { "$ref": "#/entities/AnalysisBoost" },
+      "description": "User's boosted community analyses."
+    },
+    "/users/{userId}/following/{targetId}": {
+      "schema": { "$ref": "#/entities/FollowRelation" },
+      "description": "Accounts the user follows."
+    },
+    "/users/{targetId}/followers/{followerId}": {
+      "schema": { "$ref": "#/entities/FollowRelation" },
+      "description": "Followers of a trader profile."
+    },
+    "/users/{userId}/joinedGroups/{groupId}": {
+      "schema": { "$ref": "#/entities/JoinedGroupMembership" },
+      "description": "Approved groups membership index for the user."
+    },
+    "/community_analyses/{analysisId}": {
+      "schema": { "$ref": "#/entities/PublicAnalysis" },
+      "description": "Public trading chart analyses published to the Community feed."
+    },
+    "/community_analyses/{analysisId}/boosts/{userId}": {
+      "schema": { "$ref": "#/entities/AnalysisBoost" },
+      "description": "Atomic per-user boost records synchronized with boostsCount."
+    },
+    "/community_analyses/{analysisId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/AnalysisComment" },
+      "description": "Comments on public community analyses."
+    },
+    "/community_indicators/{scriptId}": {
+      "schema": { "$ref": "#/entities/CommunityIndicator" },
+      "description": "Published community indicators (open-source or protected runtime)."
+    },
+    "/community_indicators/{scriptId}/likes/{userId}": {
+      "schema": { "$ref": "#/entities/IndicatorLike" },
+      "description": "Atomic per-user like records synchronized with community indicator likesCount."
+    },
+    "/groups/{groupId}": {
+      "schema": { "$ref": "#/entities/TradingGroup" },
+      "description": "Trading and mentorship groups directory."
+    },
+    "/groups/{groupId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/GroupMember" },
+      "description": "Approved members of a trading group."
+    },
+    "/groups/{groupId}/requests/{userId}": {
+      "schema": { "$ref": "#/entities/GroupJoinRequest" },
+      "description": "Pending membership requests awaiting admin approval."
+    },
+    "/groups/{groupId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/GroupMessage" },
+      "description": "Member-only real-time group discussion messages."
+    },
+    "/groups/{groupId}/analyses/{analysisId}": {
+      "schema": { "$ref": "#/entities/GroupAnalysis" },
+      "description": "Member-only group chart analyses and risk-reward setups."
+    },
+    "/groups/{groupId}/drills/{drillId}": {
+      "schema": { "$ref": "#/entities/GroupSkillDrill" },
+      "description": "Interactive chart skill drills for group members."
+    },
+    "/groups/{groupId}/drills/{drillId}/votes/{userId}": {
+      "schema": { "$ref": "#/entities/GroupDrillVote" },
+      "description": "Member votes on group skill drills."
+    },
+    "/banned_users/{userId}": {
+      "schema": { "$ref": "#/entities/BannedUser" },
+      "description": "Platform-wide suspended accounts managed by the platform admin."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/ContentReport" },
+      "description": "User reports of abusive, spam, or misleading content and accounts."
+    }
+  }
+}

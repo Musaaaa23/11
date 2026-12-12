@@ -1,0 +1,8 @@
+{
+  "name": "NexTick",
+  "description": "NexTick — Interactive financial charting, technical indicators, drawing tools, and multi-asset market screener.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
